@@ -1,0 +1,80 @@
+# PR title validation — adapted from muush.dev's pr-title.yml (itself from sumo-ayce).
+# Atalaya changes:
+#   - gitmoji ↔ type pairs match the /commit skill table (style = 🎨).
+#   - the title must end with the Linear ID "(ATA-<n>)", and it must match
+#     the ID in the branch name (ata-<n>-<word>).
+#   - breaking changes ("!") may use 💥 instead of the type gitmoji.
+#   - validate only: no auto-fix, so the workflow never edits the PR.
+
+name: PR title
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pr-title:
+    name: Validate PR title
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+          BRANCH: ${{ github.head_ref }}
+        run: |
+          set -u
+          TYPES="feat|fix|docs|style|refactor|test|chore|perf|ci|build|revert"
+
+          # Accept each emoji with or without the variation selector (U+FE0F).
+          expected_emojis() {
+            case "$1" in
+              feat)     echo "✨" ;;
+              fix)      echo "🐛" ;;
+              docs)     echo "📝" ;;
+              style)    echo "🎨" ;;
+              refactor) echo "♻️ ♻" ;;
+              test)     echo "✅" ;;
+              chore)    echo "🔧" ;;
+              perf)     echo "⚡️ ⚡" ;;
+              ci)       echo "👷" ;;
+              build)    echo "🏗️ 🏗" ;;
+              revert)   echo "⏪" ;;
+            esac
+          }
+
+          fail() {
+            echo "❌ $1"
+            echo "   Format:  <gitmoji> <type>(<scope>)?(!)?: <description> (ATA-<n>)"
+            echo "   Example: ✨ feat(api): add monthly expenses endpoint (ATA-12)"
+            exit 1
+          }
+
+          FIRST_WORD=$(printf '%s' "$TITLE" | awk '{print $1}')
+          REST=$(printf '%s' "$TITLE" | cut -d' ' -f2-)
+
+          printf '%s' "$REST" | grep -qE "^($TYPES)(\([a-z0-9-]+\))?!?: .+ \(ATA-[0-9]+\)$" \
+            || fail "Title does not match the convention: '$TITLE'"
+
+          TYPE=$(printf '%s' "$REST" | grep -oE "^($TYPES)")
+          match=0
+          # Breaking changes may use 💥 (as the /commit skill does: "💥 feat(api)!: ...").
+          ALLOWED="$(expected_emojis "$TYPE")"
+          printf '%s' "$REST" | grep -qE "^[a-z]+(\([a-z0-9-]+\))?!: " && ALLOWED="$ALLOWED 💥"
+          for e in $ALLOWED; do
+            [ "$FIRST_WORD" = "$e" ] && match=1
+          done
+          [ "$match" = 1 ] || fail "Gitmoji mismatch for '$TYPE'. Expected: $(expected_emojis "$TYPE" | awk '{print $1}'). You used: $FIRST_WORD"
+
+          TITLE_ID=$(printf '%s' "$TITLE" | grep -oE '\(ATA-[0-9]+\)$' | grep -oE '[0-9]+')
+          BRANCH_ID=$(printf '%s' "$BRANCH" | sed -nE 's/^ata-([0-9]+)-[a-z0-9]+$/\1/p')
+          [ -n "$BRANCH_ID" ] || fail "Branch '$BRANCH' does not follow ata-<n>-<word>"
+          [ "$TITLE_ID" = "$BRANCH_ID" ] || fail "Title says ATA-$TITLE_ID but the branch is ATA-$BRANCH_ID"
+
+          echo "✅ PR title is valid: $TITLE"
