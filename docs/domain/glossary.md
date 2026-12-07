@@ -47,7 +47,8 @@ Related: [`business-rules.md`](business-rules.md), [`domain-model.md`](domain-mo
 
 | Term (ES) | In code | Definition |
 |---|---|---|
-| **Origen permitido** | allowed origin | A request that passes three checks: network, `Host` and, for writes, `Origin`. |
+| **Origen permitido** | allowed origin | A request that passes the network and `Host` checks, plus the `Origin` check on writes. |
+| **Proxy confiable** | `trusted_proxies` | The configured addresses whose forwarded headers (client IP, original `Host`) are trusted. Only the `web` service proxy (BR-SEC-001, BR-SEC-002). |
 | **Red permitida** | `allowed_networks` | The networks a request is accepted from: loopback (the owner's machine) and, later, Tailscale. |
 | **Host permitido** | `allowed_hosts` | The accepted values of the `Host` header (for example, `localhost:9000`). Prevents DNS rebinding. |
 | **Origin permitido** | `allowed_origins` | The accepted values of the `Origin` header on requests that write. Prevents other sites from sending writes. |

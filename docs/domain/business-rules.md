@@ -16,7 +16,7 @@ Module areas (`BR-FIN`, `BR-CAP`, `BR-RAD`, `BR-CHAT`, `BR-PROJ`) are added when
 Every route checks that the source IP belongs to an allowed network: loopback and, once it exists, Tailscale.
 
 - **Example:** a request from `127.0.0.1` passes; one from `192.168.1.20` (another device on the home Wi-Fi) is rejected with 403.
-- **Edge case:** behind the `web` service proxy, the backend sees the proxy's IP. The real client IP is taken from the header set by the proxy, **only when the request comes from that proxy**.
+- **Edge case:** behind the `web` service proxy, the backend sees the proxy's IP. The real client IP is taken from the header set by the proxy, **only when the request comes from that proxy**: its address must be in a configured `trusted_proxies` list (the `web` service address on the Docker network). An empty `trusted_proxies` means no proxy header is trusted (BR-SEC-005).
 
 ### BR-SEC-002 · Allowed `Host`
 
@@ -61,12 +61,12 @@ The Claude API key and any other secret are read from the environment or from a 
 - **Example:** the Compose file reads a local `.env` file listed in `.gitignore`.
 - **Edge case:** a Claude API error that echoes request headers is logged without the headers.
 
-### BR-SEC-008 · Finance data and Claude
+### BR-SEC-008 · Vault data sent to Claude
 
-In phase 1, no data from the finance vault is sent to the Claude API. Phase 2 defines it in the finance rules.
+Of the vault data, only knowledge-vault content may be sent to the Claude API, and only in features the owner starts (chat; later, `complex_edit`), with only the notes needed for that request. This is the single exception to `private-by-default` (project constitution v3.0.0). Finance-vault data is never sent in phase 1; phase 2 defines it in the finance rules, with its own approval. What is sent is never logged (BR-SEC-006). Content that is not vault data (the owner's own chat message, external radar articles) is not restricted by this rule; BR-SEC-009 still applies to it.
 
-- **Example:** in the phase 1 chat, a question about finances does not add finance-vault notes to the context.
-- **Edge case:** a note in the knowledge vault that mentions amounts may enter the chat, because it is knowledge, not the finance vault. The exclusion is by vault, not by content.
+- **Example:** a chat question about a technology sends only the notes found for that question, not the whole vault.
+- **Edge case:** a knowledge-vault note that mentions amounts may be sent, because the exclusion is by vault, not by content. The maximum number or size of notes per request is defined in the chat rules.
 
 ### BR-SEC-009 · Content is data, never instructions
 
@@ -100,7 +100,7 @@ Every operation on an existing note compares the note's current hash with the ha
 
 ### BR-VAULT-004 · Conflict: no write and no automatic resolution
 
-If the hash does not match, the write becomes a conflict. The user sees what changed and either discards the change or proposes it again on the current version. Proposing again creates a **new** write; the conflicted one moves to the final state `superseded`.
+If the hash does not match, the write becomes a conflict. The user sees what changed and either discards the change or proposes it again on the current version. Proposing again creates a **new** write that starts at `proposed`, even though the user asked for it, because the user must review it against the current version of the note; the conflicted one moves to the final state `superseded`.
 
 - **Example:** the note was edited on the phone while the change was pending: it shows as a conflict and the edit is not overwritten.
 - **Edge case:** iCloud only touched metadata (for example, the modification date) and the bytes are identical. The hash did not change, so there is no conflict.
