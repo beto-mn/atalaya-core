@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from sqlalchemy import Engine
 
-from atalaya_core.api import health
+from atalaya_core.api import health, radar
 from atalaya_core.config import Settings
 from atalaya_core.db import MIGRATION_FAILED, MigrationError, create_db_engine, run_migrations
 from atalaya_core.errors import install_error_handlers
@@ -58,7 +58,9 @@ def create_app(
         lifespan=lifespan,
     )
     install_error_handlers(app)
+    app.state.radar_sources_path = settings.radar_sources_path
     app.include_router(health.router)
+    app.include_router(radar.router)
     # Added last so it is the outermost middleware and covers every response.
     app.add_middleware(
         RequestChecksMiddleware,
