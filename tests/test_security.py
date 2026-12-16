@@ -424,7 +424,7 @@ def test_rejection_logs_the_code_and_method_but_not_the_address_or_host(
     with caplog.at_level(logging.DEBUG):
         client.get("/api/health")
 
-    lines = [r.getMessage() for r in caplog.records if r.name.startswith("atalaya_core")]
+    lines = [r.getMessage() for r in caplog.records if r.name == "atalaya_core.security"]
     assert lines == ["request_rejected error_code=network_not_allowed method=GET"]
     assert "10.9.8.7" not in lines[0]
     assert "evil.example" not in lines[0]

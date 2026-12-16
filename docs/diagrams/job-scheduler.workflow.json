@@ -1,0 +1,208 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "Job scheduler",
+    "locale": "en",
+    "quality_profile": "showcase",
+    "output": ".archify/job-scheduler.html",
+    "legend": {
+      "mode": "hidden"
+    }
+  },
+  "lanes": [
+    {
+      "id": "startup",
+      "label": "App start"
+    },
+    {
+      "id": "scheduler",
+      "label": "Scheduler check"
+    },
+    {
+      "id": "job",
+      "label": "Job"
+    },
+    {
+      "id": "store",
+      "label": "Database"
+    }
+  ],
+  "mainPath": [
+    "start",
+    "orphans",
+    "check",
+    "decide",
+    "open",
+    "run",
+    "finish"
+  ],
+  "nodes": [
+    {
+      "id": "start",
+      "lane": "startup",
+      "col": 0,
+      "type": "frontend",
+      "label": "App starts",
+      "sublabel": "after migrations",
+      "width": 132
+    },
+    {
+      "id": "orphans",
+      "lane": "startup",
+      "col": 1,
+      "type": "backend",
+      "label": "Close orphans",
+      "sublabel": "running rows",
+      "tag": "interrupted",
+      "width": 132
+    },
+    {
+      "id": "check",
+      "lane": "scheduler",
+      "col": 2,
+      "type": "backend",
+      "label": "Check jobs",
+      "sublabel": "start, then every 60 s",
+      "tag": "BR-RAD-005",
+      "width": 132
+    },
+    {
+      "id": "decide",
+      "lane": "scheduler",
+      "col": 3,
+      "type": "security",
+      "label": "Overdue and idle?",
+      "sublabel": "period vs latest run",
+      "width": 132
+    },
+    {
+      "id": "skip",
+      "lane": "scheduler",
+      "col": 4,
+      "type": "external",
+      "label": "Skip",
+      "sublabel": "not overdue or running",
+      "width": 132
+    },
+    {
+      "id": "open",
+      "lane": "job",
+      "col": 3,
+      "type": "backend",
+      "label": "Open run",
+      "sublabel": "once, not per missed period",
+      "width": 132
+    },
+    {
+      "id": "run",
+      "lane": "job",
+      "col": 4,
+      "type": "messagebus",
+      "label": "Run job",
+      "sublabel": "asyncio task",
+      "width": 132
+    },
+    {
+      "id": "finish",
+      "lane": "job",
+      "col": 5,
+      "type": "backend",
+      "label": "Close run",
+      "sublabel": "ok or error",
+      "tag": "error_code",
+      "width": 132
+    },
+    {
+      "id": "jobrun",
+      "lane": "store",
+      "col": 3,
+      "type": "database",
+      "label": "job_run",
+      "sublabel": "one row per run",
+      "width": 132
+    }
+  ],
+  "edges": [
+    {
+      "id": "start-orphans",
+      "from": "start",
+      "to": "orphans",
+      "variant": "default"
+    },
+    {
+      "id": "orphans-check",
+      "from": "orphans",
+      "to": "check",
+      "variant": "default"
+    },
+    {
+      "id": "check-decide",
+      "from": "check",
+      "to": "decide",
+      "variant": "emphasis"
+    },
+    {
+      "id": "decide-open",
+      "from": "decide",
+      "to": "open",
+      "label": "yes",
+      "variant": "emphasis"
+    },
+    {
+      "id": "decide-skip",
+      "from": "decide",
+      "to": "skip",
+      "label": "no",
+      "variant": "dashed",
+      "role": "branch"
+    },
+    {
+      "id": "open-run",
+      "from": "open",
+      "to": "run",
+      "variant": "emphasis"
+    },
+    {
+      "id": "run-finish",
+      "from": "run",
+      "to": "finish",
+      "variant": "emphasis"
+    },
+    {
+      "id": "open-store",
+      "from": "open",
+      "to": "jobrun",
+      "label": "running",
+      "variant": "dashed"
+    },
+    {
+      "id": "finish-store",
+      "from": "finish",
+      "to": "jobrun",
+      "label": "ok / error",
+      "variant": "dashed",
+      "fromSide": "bottom",
+      "toSide": "bottom",
+      "route": "bottom-channel"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Overdue",
+      "items": [
+        "Never ran, or the latest run started more than one period ago",
+        "An overdue job runs once, however many periods it missed"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "Failures",
+      "items": [
+        "A failing job ends its run as error and the others keep running",
+        "Stopping the app cancels running jobs: error, interrupted"
+      ]
+    }
+  ]
+}

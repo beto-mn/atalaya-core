@@ -115,6 +115,53 @@ uv run uvicorn atalaya_core.main:create_app --factory
 
 `ATALAYA_ALLOWED_HOSTS` must contain the `Host` that actually reaches core, which is the core address in both cases. The source address is loopback in both cases, so `ATALAYA_ALLOWED_NETWORKS` keeps its default. Do not use these values in a deployment.
 
+## Scheduled jobs
+
+Jobs run on a scheduler inside the `api` process: it starts and stops with the app, and needs no other service. It keeps no state of its own: every run is a row in the `job_run` table, and that table decides what is overdue.
+
+![Job scheduler flow](docs/diagrams/job-scheduler.svg)
+
+### Register a job
+
+A job is a `Job` (`kind`, `source_id`, `period` and an async `run` function that returns a `JobResult`). Add it to `registered_jobs` in `src/atalaya_core/jobs/registry.py`, which is the only place to touch; the scheduler does not change.
+
+```python
+from datetime import timedelta
+
+from atalaya_core.jobs.scheduler import Job, JobError, JobKind, JobResult
+
+
+def registered_jobs(settings: Settings, engine: Engine) -> list[Job]:
+    async def capture_feed() -> JobResult:
+        stored = await fetch_and_store()  # your code
+        return JobResult(items_new=stored)
+
+    return [Job(JobKind.CAPTURE, "src_example", timedelta(days=1), capture_feed)]
+```
+
+- `kind` is `capture` or `retention`. `source_id` names the source a capture covers, and is `None` for a job that covers every source. There is one job per `(kind, source_id)`: a duplicate stops the app from starting.
+- `run` reports expected failures by raising `JobError("<code>")` or by returning `JobResult(items_new=n, error_code="<code>")`, which keeps the items it stored. Codes are short and fixed, such as `fetch_timeout`. Never put a message with content in them.
+
+### When a job runs
+
+The scheduler checks its jobs when the app starts and then every 60 seconds. A job is overdue when it never ran, or when its latest run started more than one `period` ago.
+
+- An overdue job runs **once**, however many periods it missed. This covers a Mac that slept, or an app that was stopped.
+- Two runs of the same job never overlap: a job that is still running when it falls due again is skipped until it ends.
+- A job that fails does not stop the app or the other jobs. It is tried again once its next period has passed.
+
+### Run states and error codes
+
+Each run is a `job_run` row with `status` `running`, `ok` or `error`, plus `started_at`, `finished_at` (UTC), `items_new` and `error_code`.
+
+| `error_code` | Meaning |
+|---|---|
+| the job's own code | The job raised `JobError` or returned an `error_code`. |
+| `job_failed` | The job raised any other exception. |
+| `interrupted` | The app stopped while the job ran, or the run was still `running` when the app started again. |
+
+Logs carry only job names, source ids, run ids and codes (`job_started`, `job_finished`, `job_skipped`, `job_interrupted`). They never include the message or the traceback of an exception. If the scheduler cannot read or write `job_run`, it logs `scheduler_error` and tries again on its next check.
+
 ## Quality gates
 
 Run each gate from the repo root. CI runs the same commands, plus a gitleaks scan, on every pull request.
