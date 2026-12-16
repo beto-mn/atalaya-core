@@ -4,9 +4,11 @@ version = "0.1.0"
 description = "Atalaya core: FastAPI backend for the personal dashboard."
 requires-python = ">=3.13"
 dependencies = [
+    "alembic>=1.20.1",
     "fastapi>=0.168.1",
     "pydantic>=2.14.4",
     "pydantic-settings>=2.16.4",
+    "sqlmodel>=0.0.50",
     "uvicorn>=0.57.0",
 ]
 
@@ -36,6 +38,8 @@ max-complexity = 10
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101"]
+# Alembic names revision files after their id, which is not a valid module name.
+"src/atalaya_core/migrations/versions/*" = ["N999"]
 
 [tool.mypy]
 strict = true
@@ -45,3 +49,6 @@ plugins = ["pydantic.mypy"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra --strict-markers"
+
+[tool.alembic]
+script_location = "atalaya_core:migrations"
