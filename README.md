@@ -28,7 +28,14 @@ Every error response is `{"error_code": "<code>"}` (for example `not_found`, `me
 
 ## Configuration
 
-Settings are read from environment variables with the `ATALAYA_` prefix. See [`.env.example`](.env.example).
+Settings are read from environment variables with the `ATALAYA_` prefix. The app reads the process environment only; it does not read `.env` files. See [`.env.example`](.env.example) for the variables.
+
+To use them locally, export the variables, or copy `.env.example` to `.env` and let uv load it:
+
+```sh
+cp .env.example .env
+uv run --env-file .env uvicorn atalaya_core.main:create_app --factory
+```
 
 | Variable | Values | Default |
 |---|---|---|
