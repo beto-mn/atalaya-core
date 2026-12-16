@@ -18,6 +18,8 @@ build-backend = "uv_build"
 dev = [
     "httpx>=0.29.0",
     "mypy>=2.4.1",
+    "pre-commit==4.7.0",
+    "pre-commit-hooks==6.0.0",
     "pytest>=9.2.0",
     "ruff>=0.17.7",
 ]
