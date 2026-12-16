@@ -35,9 +35,7 @@ def _error_response(
     return JSONResponse({"error_code": error_code}, status_code=status_code, headers=headers)
 
 
-async def _http_exception_handler(request: Request, exc: Exception) -> Response:
-    if not isinstance(exc, StarletteHTTPException):
-        raise exc
+async def _http_exception_handler(request: Request, exc: StarletteHTTPException) -> Response:
     return _error_response(request, exc.status_code, error_code_for(exc.status_code), exc.headers)
 
 
@@ -57,6 +55,6 @@ async def _unhandled_exception_middleware(
 
 
 def install_error_handlers(app: FastAPI) -> None:
-    app.add_exception_handler(StarletteHTTPException, _http_exception_handler)
+    app.exception_handler(StarletteHTTPException)(_http_exception_handler)
     app.add_exception_handler(RequestValidationError, _validation_exception_handler)
     app.middleware("http")(_unhandled_exception_middleware)
