@@ -78,6 +78,8 @@ Every request passes three checks before it reaches a route. They run in a middl
 
 The checks fail closed. A check that cannot be evaluated rejects the request: an unreadable client address, a repeated `Host`, a malformed `X-Forwarded-For`, an empty allow list. There are no exemptions: `/api/health` follows the same rules. Non-HTTP connections (WebSocket) are closed. A rejection is logged as `request_rejected error_code=<code> method=<method>`, without the address, host or path.
 
+An IPv4 address that arrives in IPv6 form (`::ffff:a.b.c.d`, as a dual-stack listener reports it) is evaluated as its IPv4 address. Write IPv4 networks in `ATALAYA_ALLOWED_NETWORKS` and IPv4 proxies in `ATALAYA_TRUSTED_PROXIES` in IPv4 notation. An entry such as `::ffff:0:0/96` never matches.
+
 ![Order of the request checks](docs/diagrams/request-checks.svg)
 
 ### Behind the `web` proxy
