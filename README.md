@@ -6,6 +6,7 @@ Atalaya core: FastAPI backend, tech radar collectors, change queue, second-brain
 
 - Python 3.13
 - [uv](https://docs.astral.sh/uv/)
+- [gitleaks](https://github.com/gitleaks/gitleaks), to scan for secrets (needed by the git hooks)
 
 ## Setup
 
@@ -53,3 +54,38 @@ Run each gate from the repo root. CI runs the same commands, plus a gitleaks sca
 | Types (strict) | `uv run mypy` |
 | Tests | `uv run pytest` |
 | Secrets | `gitleaks dir . --no-banner --redact` |
+
+## Git hooks
+
+The hooks check branch names, commit messages and the quality gates before code leaves your machine. They use [pre-commit](https://pre-commit.com/), which `uv sync` installs. Install them once per clone:
+
+```sh
+uv run pre-commit install
+```
+
+| Hook | What it runs |
+|---|---|
+| `pre-commit` | Branch name, `ruff check`, `ruff format --check`, `mypy`, gitleaks on the staged changes, and general checks (trailing whitespace, end of file, YAML syntax, large files, merge conflict markers, private keys). |
+| `commit-msg` | Commit message format and gitmoji. |
+| `prepare-commit-msg` | Rewrites the message of a local merge as `🔀 merge(<origin>): into <destination>`. |
+| `pre-push` | `ruff check`, `ruff format --check`, `mypy`, `pytest` and gitleaks on the history. |
+
+Hooks do not run on `hotfix/` branches. The hook scripts live in [`scripts/hooks/`](scripts/hooks).
+
+### Branch names
+
+`<type>/ata-<n>-<word>`: one of the types `feat`, `fix`, `chore`, `docs`, `refactor`, `test`, `ci`, `build`, `perf`, `style` or `hotfix`, the issue number, and a single word of up to 15 characters in `[a-z0-9]`. For example, `feat/ata-12-expenses`. `main` and `master` are not validated.
+
+### Commit messages
+
+`<gitmoji> <type>(<scope>): <subject>`
+
+- The scope is optional and free text. There is no `!` breaking-change marker, and the subject can start with any letter case.
+- The gitmoji is optional in commits. If present, it must match the type.
+- Types and gitmojis: ✨ `feat`, 🐛 `fix`, 🔧 `chore`, 📝 `docs`, ♻️ `refactor`, ✅ `test`, 👷 `ci`, 🏗️ `build`, ⚡️ `perf`, 🎨 `style`, ⏪ `revert`, 🔀 `merge`. Each gitmoji is also accepted without its variation selector.
+
+For example: `✨ feat(api): add monthly expenses endpoint`.
+
+### Pull request titles
+
+The `PR title` workflow applies the same rules to the title, with two additions: the gitmoji is required, and the title ends with the issue ID, `(ATA-<n>)`, equal to the ID in the branch name. For example: `✨ feat(api): add monthly expenses endpoint (ATA-12)`.
