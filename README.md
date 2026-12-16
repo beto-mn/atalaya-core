@@ -22,7 +22,7 @@ uv run uvicorn atalaya_core.main:create_app --factory
 
 | Endpoint | Description |
 |---|---|
-| `GET /api/health` | `200 {"status": "ok", "version": "<package version>"}` |
+| `GET /api/health` | `200 {"status": "ok", "version": "<package version>", "database": "ok" \| "unavailable"}`. Always `200`; `database` reports whether the database answers a query. |
 | `GET /api/openapi.json` | OpenAPI schema. The Swagger UI and ReDoc pages are disabled: they load assets from an external CDN. |
 
 Every error response is `{"error_code": "<code>"}` (for example `not_found`, `method_not_allowed`, `validation_error`, `internal_error`). Responses and logs never include paths, messages or tracebacks.
@@ -42,6 +42,21 @@ uv run --env-file .env uvicorn atalaya_core.main:create_app --factory
 |---|---|---|
 | `ATALAYA_ENV` | `dev`, `prod` | `dev` |
 | `ATALAYA_LOG_LEVEL` | `DEBUG`, `INFO`, `WARNING`, `ERROR` | `INFO` |
+| `ATALAYA_DB_PATH` | Path of the SQLite file | `/data/atalaya.db` |
+
+## Database
+
+SQLite through SQLModel (synchronous sessions). Every connection runs with `journal_mode=WAL`, `busy_timeout=5000` and `foreign_keys=ON`. Routes get a session per request with the `SessionDep` dependency from `atalaya_core.db`.
+
+Alembic is the only thing that changes the schema. `api` applies the migrations (`upgrade head`) on startup. If that fails, `api` does not start and logs `startup_failed error_code=migration_failed`, without the database path or the driver message.
+
+Migrations live in `src/atalaya_core/migrations/versions/`. To add one, for example when a module adds its tables:
+
+```sh
+uv run alembic revision -m "add expenses table"
+```
+
+Write the `upgrade()` and `downgrade()` operations in the generated file. To apply migrations by hand, run `uv run alembic upgrade head`; it opens the file at `ATALAYA_DB_PATH`. Run these commands with a writable `ATALAYA_DB_PATH` (see [Configuration](#configuration)), because the default `/data/atalaya.db` only exists in the container.
 
 ## Quality gates
 
