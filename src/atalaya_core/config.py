@@ -1,9 +1,27 @@
 from pathlib import Path
-from typing import Literal
+from typing import Literal, Self
 
-from pydantic import Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from pydantic.networks import IPvAnyNetwork
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+WEIGHTS_SUM_TOLERANCE = 1e-6
+
+
+class PriorityWeights(BaseModel):
+    """Weights of the three signals in `performance_score`. They must add up to 1."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    hit: float = Field(default=0.6, ge=0, allow_inf_nan=False)
+    interaction: float = Field(default=0.25, ge=0, allow_inf_nan=False)
+    consistency: float = Field(default=0.15, ge=0, allow_inf_nan=False)
+
+    @model_validator(mode="after")
+    def _weights_add_up_to_one(self) -> Self:
+        if abs(self.hit + self.interaction + self.consistency - 1) > WEIGHTS_SUM_TOLERANCE:
+            raise ValueError("priority weights must add up to 1")
+        return self
 
 
 class Settings(BaseSettings):
@@ -26,3 +44,24 @@ class Settings(BaseSettings):
     trusted_proxies: list[IPvAnyNetwork] = []
     # Radar sources: a JSON file kept outside the repo. Unset means no capture jobs.
     radar_sources_path: Path | None = None
+    # Priority score (docs/domain/calculations.md). The weights are a JSON object, for example
+    # '{"hit": 0.5, "interaction": 0.3, "consistency": 0.2}', and must add up to 1.
+    priority_weights: PriorityWeights = PriorityWeights()
+    # A ratio at or above the cap gives the maximum signal. Both must be greater than 1.
+    # None of the float settings accepts `inf` or `nan`.
+    priority_hit_cap: float = Field(default=10.0, gt=1, allow_inf_nan=False)
+    priority_interaction_cap: float = Field(default=3.0, gt=1, allow_inf_nan=False)
+    priority_half_life_days: float = Field(default=7.0, gt=0, allow_inf_nan=False)
+    # Number of earlier items of the account used as the baseline, and the fewest that make
+    # a baseline usable (it cannot exceed the size).
+    priority_baseline_size: int = Field(default=20, ge=1)
+    priority_min_baseline: int = Field(default=5, ge=1)
+    # An item with `outlier_ratio` at or above this counts as a hit for the account's consistency.
+    priority_hit_threshold: float = Field(default=3.0, gt=0, allow_inf_nan=False)
+
+    @model_validator(mode="after")
+    def _baseline_can_reach_its_minimum(self) -> Self:
+        # Otherwise no baseline would ever be usable and two signals would always be null.
+        if self.priority_min_baseline > self.priority_baseline_size:
+            raise ValueError("priority_min_baseline must not exceed priority_baseline_size")
+        return self
