@@ -1,7 +1,9 @@
+from ipaddress import ip_network
 from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
+from pydantic_settings import SettingsError
 
 from atalaya_core.config import Settings
 
@@ -37,4 +39,60 @@ def test_settings_reject_unknown_env(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("ATALAYA_ENV", "staging")
 
     with pytest.raises(ValidationError):
+        Settings()
+
+
+def test_request_check_settings_default_to_loopback_and_the_dashboard_address(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for name in ("NETWORKS", "HOSTS", "ORIGINS"):
+        monkeypatch.delenv(f"ATALAYA_ALLOWED_{name}", raising=False)
+    monkeypatch.delenv("ATALAYA_TRUSTED_PROXIES", raising=False)
+
+    settings = Settings()
+
+    assert settings.allowed_networks == [ip_network("127.0.0.0/8"), ip_network("::1/128")]
+    assert settings.allowed_hosts == ["localhost:9000", "127.0.0.1:9000"]
+    assert settings.allowed_origins == ["http://localhost:9000", "http://127.0.0.1:9000"]
+    assert settings.trusted_proxies == []
+
+
+def test_request_check_settings_read_json_lists_from_the_environment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("ATALAYA_ALLOWED_NETWORKS", '["192.168.1.0/24", "fd00::/8"]')
+    monkeypatch.setenv("ATALAYA_ALLOWED_HOSTS", '["atalaya.example:9000"]')
+    monkeypatch.setenv("ATALAYA_ALLOWED_ORIGINS", '["http://atalaya.example:9000"]')
+    monkeypatch.setenv("ATALAYA_TRUSTED_PROXIES", '["172.18.0.5"]')
+
+    settings = Settings()
+
+    assert settings.allowed_networks == [ip_network("192.168.1.0/24"), ip_network("fd00::/8")]
+    assert settings.allowed_hosts == ["atalaya.example:9000"]
+    assert settings.allowed_origins == ["http://atalaya.example:9000"]
+    assert settings.trusted_proxies == [ip_network("172.18.0.5/32")]
+
+
+def test_an_empty_list_is_accepted_and_means_nothing_is_allowed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("ATALAYA_ALLOWED_HOSTS", "[]")
+
+    assert Settings().allowed_hosts == []
+
+
+def test_an_invalid_network_is_rejected_at_startup(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ATALAYA_ALLOWED_NETWORKS", '["not-a-network"]')
+
+    with pytest.raises(ValidationError):
+        Settings()
+
+
+@pytest.mark.parametrize("value", ["192.168.1.0/24", "", "a,b"])
+def test_a_list_that_is_not_json_is_rejected_at_startup(
+    monkeypatch: pytest.MonkeyPatch, value: str
+) -> None:
+    monkeypatch.setenv("ATALAYA_ALLOWED_NETWORKS", value)
+
+    with pytest.raises(SettingsError):
         Settings()
