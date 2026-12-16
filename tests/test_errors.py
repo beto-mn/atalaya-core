@@ -1,7 +1,7 @@
 import logging
-from collections.abc import Callable
 
 import pytest
+from conftest import ClientFactory
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -19,7 +19,7 @@ def test_unknown_route_returns_not_found_code(client: TestClient) -> None:
 
 
 def test_wrong_method_returns_method_not_allowed_code(client: TestClient) -> None:
-    response = client.post("/api/health")
+    response = client.post("/api/health", headers={"Origin": "http://localhost:9000"})
 
     assert response.status_code == 405
     assert response.json() == {"error_code": "method_not_allowed"}
@@ -40,7 +40,7 @@ def _app_with_failing_routes(settings: Settings) -> FastAPI:
 
 
 def test_invalid_input_returns_validation_error_code(
-    settings: Settings, make_client: Callable[[FastAPI], TestClient]
+    settings: Settings, make_client: ClientFactory
 ) -> None:
     client = make_client(_app_with_failing_routes(settings))
 
@@ -53,7 +53,7 @@ def test_invalid_input_returns_validation_error_code(
 def test_unhandled_exception_returns_internal_error_without_leaking(
     caplog: pytest.LogCaptureFixture,
     settings: Settings,
-    make_client: Callable[[FastAPI], TestClient],
+    make_client: ClientFactory,
 ) -> None:
     client = make_client(_app_with_failing_routes(settings))
 

@@ -8,6 +8,7 @@ from atalaya_core.api import health
 from atalaya_core.config import Settings
 from atalaya_core.db import MIGRATION_FAILED, MigrationError, create_db_engine, run_migrations
 from atalaya_core.errors import install_error_handlers
+from atalaya_core.security import RequestChecksMiddleware
 
 logger = logging.getLogger(__name__)
 
@@ -42,4 +43,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     install_error_handlers(app)
     app.include_router(health.router)
+    # Added last so it is the outermost middleware and covers every response.
+    app.add_middleware(
+        RequestChecksMiddleware,
+        allowed_networks=settings.allowed_networks,
+        allowed_hosts=settings.allowed_hosts,
+        allowed_origins=settings.allowed_origins,
+        trusted_proxies=settings.trusted_proxies,
+    )
     return app
