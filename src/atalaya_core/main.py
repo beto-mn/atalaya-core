@@ -1,19 +1,26 @@
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from sqlalchemy import Engine
 
 from atalaya_core.api import health
 from atalaya_core.config import Settings
 from atalaya_core.db import MIGRATION_FAILED, MigrationError, create_db_engine, run_migrations
 from atalaya_core.errors import install_error_handlers
+from atalaya_core.jobs.registry import registered_jobs
+from atalaya_core.jobs.scheduler import Job, Scheduler
 from atalaya_core.security import RequestChecksMiddleware
 
 logger = logging.getLogger(__name__)
 
+type JobFactory = Callable[[Settings, Engine], list[Job]]
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+
+def create_app(
+    settings: Settings | None = None, job_factory: JobFactory = registered_jobs
+) -> FastAPI:
     settings = settings or Settings()
     logging.getLogger("atalaya_core").setLevel(settings.log_level)
 
@@ -29,7 +36,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise
         app.state.engine = engine
         try:
-            yield
+            scheduler = Scheduler(engine, job_factory(settings, engine))
+            await scheduler.start()
+            try:
+                yield
+            finally:
+                await scheduler.stop()
         finally:
             engine.dispose()
 
