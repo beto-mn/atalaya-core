@@ -37,4 +37,4 @@ def is_http_url(url: str) -> bool:
         _ = parts.port  # raises ValueError for an invalid port
     except ValueError:
         return False
-    return parts.scheme in ("http", "https") and bool(parts.hostname) and not parts.username
+    return parts.scheme in ("http", "https") and bool(parts.hostname) and "@" not in parts.netloc
