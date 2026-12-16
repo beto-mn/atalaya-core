@@ -1,0 +1,57 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "Request checks on every route",
+    "locale": "en",
+    "output": ".archify/request-checks.html",
+    "quality_profile": "showcase",
+    "legend": { "mode": "hidden" }
+  },
+  "lanes": [
+    { "id": "client", "label": "Browser" },
+    { "id": "proxy", "label": "web proxy" },
+    { "id": "api", "label": "API middleware, then route" },
+    { "id": "reject", "label": "Rejected with 403", "variant": "exception" }
+  ],
+  "mainPath": ["browser", "proxy", "network", "host", "origin", "route"],
+  "nodes": [
+    { "id": "browser", "lane": "client", "col": 0, "type": "external", "label": "Request", "sublabel": "any method, any path" },
+    { "id": "proxy", "lane": "proxy", "col": 1, "type": "frontend", "label": "Proxy", "sublabel": "sets client IP, keeps Host" },
+    { "id": "network", "lane": "api", "col": 2, "type": "security", "label": "Network", "sublabel": "client IP allowed?", "tag": "every request" },
+    { "id": "host", "lane": "api", "col": 3, "type": "security", "label": "Host", "sublabel": "Host header allowed?", "tag": "every request" },
+    { "id": "origin", "lane": "api", "col": 4, "type": "security", "label": "Origin", "sublabel": "Origin header allowed?", "tag": "writes only" },
+    { "id": "route", "lane": "api", "col": 5, "type": "backend", "label": "Route", "sublabel": "handler runs" },
+    { "id": "no_network", "lane": "reject", "col": 2, "type": "security", "label": "network_not_allowed" },
+    { "id": "no_host", "lane": "reject", "col": 3, "type": "security", "label": "host_not_allowed" },
+    { "id": "no_origin", "lane": "reject", "col": 4, "type": "security", "label": "origin_not_allowed" }
+  ],
+  "edges": [
+    { "id": "send", "from": "browser", "to": "proxy", "label": "request" },
+    { "id": "forward", "from": "proxy", "to": "network", "label": "forwards" },
+    { "id": "network-ok", "from": "network", "to": "host", "label": "allowed", "variant": "emphasis" },
+    { "id": "host-ok", "from": "host", "to": "origin", "label": "allowed", "variant": "emphasis" },
+    { "id": "origin-ok", "from": "origin", "to": "route", "label": "allowed or read", "variant": "emphasis" },
+    { "id": "network-fail", "from": "network", "to": "no_network", "label": "denied or unreadable", "variant": "security", "role": "error" },
+    { "id": "host-fail", "from": "host", "to": "no_host", "label": "denied or repeated", "variant": "security", "role": "error" },
+    { "id": "origin-fail", "from": "origin", "to": "no_origin", "label": "denied or missing", "variant": "security", "role": "error" }
+  ],
+  "cards": [
+    {
+      "dot": "rose",
+      "title": "Fail closed",
+      "items": [
+        "A check that cannot be evaluated rejects the request",
+        "No route is exempt, including the health endpoint"
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "Client IP",
+      "items": [
+        "The peer address is used as is",
+        "X-Forwarded-For counts only from a trusted proxy, with exactly one value"
+      ]
+    }
+  ]
+}

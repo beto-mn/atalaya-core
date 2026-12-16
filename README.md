@@ -25,7 +25,7 @@ uv run uvicorn atalaya_core.main:create_app --factory
 | `GET /api/health` | `200 {"status": "ok", "version": "<package version>", "database": "ok" \| "unavailable"}`. Always `200`; `database` reports whether the database answers a query. |
 | `GET /api/openapi.json` | OpenAPI schema. The Swagger UI and ReDoc pages are disabled: they load assets from an external CDN. |
 
-Every error response is `{"error_code": "<code>"}` (for example `not_found`, `method_not_allowed`, `validation_error`, `internal_error`). Responses and logs never include paths, messages or tracebacks.
+Every error response is `{"error_code": "<code>"}` (for example `not_found`, `method_not_allowed`, `validation_error`, `internal_error`, `network_not_allowed`, `host_not_allowed`, `origin_not_allowed`). Responses and logs never include paths, messages or tracebacks.
 
 ## Configuration
 
@@ -43,6 +43,14 @@ uv run --env-file .env uvicorn atalaya_core.main:create_app --factory
 | `ATALAYA_ENV` | `dev`, `prod` | `dev` |
 | `ATALAYA_LOG_LEVEL` | `DEBUG`, `INFO`, `WARNING`, `ERROR` | `INFO` |
 | `ATALAYA_DB_PATH` | Path of the SQLite file | `/data/atalaya.db` |
+| `ATALAYA_ALLOWED_NETWORKS` | JSON array of networks in CIDR notation | `["127.0.0.0/8", "::1/128"]` |
+| `ATALAYA_ALLOWED_HOSTS` | JSON array of `Host` values, with the port | `["localhost:9000", "127.0.0.1:9000"]` |
+| `ATALAYA_ALLOWED_ORIGINS` | JSON array of `Origin` values | `["http://localhost:9000", "http://127.0.0.1:9000"]` |
+| `ATALAYA_TRUSTED_PROXIES` | JSON array of proxy addresses or networks | `[]` |
+
+List variables are JSON arrays (`ATALAYA_ALLOWED_HOSTS='["atalaya.example:9000"]'`). A value that is not valid JSON, or a network that does not parse, stops the app at startup. An empty list (`[]`) is valid and allows nothing.
+
+In a `.env` file loaded with `uv run --env-file`, write these values between single quotes: `ATALAYA_ALLOWED_HOSTS='["atalaya.example:9000"]'`, as [`.env.example`](.env.example) does. Without the quotes uv may misread the line: depending on the value it either strips the inner quotes, so the app stops at startup, or prints a warning and ignores that line and every line after it.
 
 ## Database
 
@@ -57,6 +65,53 @@ uv run alembic revision -m "add expenses table"
 ```
 
 Write the `upgrade()` and `downgrade()` operations in the generated file. To apply migrations by hand, run `uv run alembic upgrade head`; it opens the file at `ATALAYA_DB_PATH`. Run these commands with a writable `ATALAYA_DB_PATH` (see [Configuration](#configuration)), because the default `/data/atalaya.db` only exists in the container.
+
+## Request checks
+
+Every request passes three checks before it reaches a route. They run in a middleware that wraps the whole app, so they cover every route, unknown paths and `OPTIONS` too. A request that fails a check gets `403` with `{"error_code": "<code>"}` and nothing else.
+
+| Check | Applies to | Rejects with |
+|---|---|---|
+| Network | Every request | `network_not_allowed`: the source address is not in `ATALAYA_ALLOWED_NETWORKS` |
+| `Host` | Every request | `host_not_allowed`: the request has no `Host`, more than one, or a value not in `ATALAYA_ALLOWED_HOSTS` (case-insensitive) |
+| `Origin` | Every method except `GET`, `HEAD` and `OPTIONS` | `origin_not_allowed`: no `Origin`, more than one, or a value not in `ATALAYA_ALLOWED_ORIGINS` |
+
+The checks fail closed. A check that cannot be evaluated rejects the request: an unreadable client address, a repeated `Host`, a malformed `X-Forwarded-For`, an empty allow list. There are no exemptions: `/api/health` follows the same rules. Non-HTTP connections (WebSocket) are closed. A rejection is logged as `request_rejected error_code=<code> method=<method>`, without the address, host or path.
+
+![Order of the request checks](docs/diagrams/request-checks.svg)
+
+### Behind the `web` proxy
+
+The API sees the address of the proxy as the source of every request. The real client address comes from `X-Forwarded-For`, and the app trusts that header only when the request comes from a proxy listed in `ATALAYA_TRUSTED_PROXIES`. For any other source the header is ignored. For a trusted proxy the header must be present and hold exactly one address, or the request is rejected.
+
+The proxy must therefore:
+
+- **replace** `X-Forwarded-For` with the address it sees for its client, never append to a value the client sent;
+- **preserve** the `Host` header the browser sent, so the `Host` check sees the original value;
+- be listed in `ATALAYA_TRUSTED_PROXIES` by its address on the network it shares with the API.
+
+The proxy's own upstream name is never added to `ATALAYA_ALLOWED_HOSTS`.
+
+### Local development
+
+The defaults match the deployment (`localhost:9000`, database at `/data/atalaya.db`), so a core started on `127.0.0.1:8000` with no variables does not start: the database directory does not exist outside the container. To work against it, for example to generate the API types or to run the dev server of the web frontend, point it to a writable database and allow the `Host` and `Origin` values those tools send:
+
+```sh
+mkdir -p data
+export ATALAYA_DB_PATH=./data/atalaya.db
+export ATALAYA_ALLOWED_HOSTS='["127.0.0.1:8000"]'
+export ATALAYA_ALLOWED_ORIGINS='["http://localhost:5173"]'
+uv run uvicorn atalaya_core.main:create_app --factory
+```
+
+`*.db` files are in `.gitignore`, so the database stays out of git.
+
+| Caller | `Host` it sends | `Origin` it sends |
+|---|---|---|
+| A request straight to core (`http://127.0.0.1:8000/api/openapi.json`, as the API type generation does) | `127.0.0.1:8000` | none (reads need no `Origin`) |
+| The dev server of the web frontend at `http://localhost:5173`, which forwards `/api` to core | `127.0.0.1:8000`: the dev server proxy rewrites `Host` to the address of core | `http://localhost:5173` on writes: the proxy does not change `Origin` |
+
+`ATALAYA_ALLOWED_HOSTS` must contain the `Host` that actually reaches core, which is the core address in both cases. The source address is loopback in both cases, so `ATALAYA_ALLOWED_NETWORKS` keeps its default. Do not use these values in a deployment.
 
 ## Quality gates
 
