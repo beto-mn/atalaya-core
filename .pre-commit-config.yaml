@@ -1,0 +1,126 @@
+# Git hooks. Install them with: uv run pre-commit install
+#
+# Every hook is local and runs through scripts/hooks/guard.sh, which skips the
+# command on hotfix/ branches. Tools come from uv.lock (uv run) except gitleaks,
+# which is a system binary.
+
+default_install_hook_types: [pre-commit, commit-msg, prepare-commit-msg, pre-push]
+
+repos:
+  - repo: local
+    hooks:
+      # pre-commit: branch name, quality gates and general checks.
+      - id: check-branch-name
+        name: branch name
+        entry: scripts/hooks/guard.sh scripts/hooks/check-branch-name.sh
+        language: system
+        stages: [pre-commit]
+        always_run: true
+        pass_filenames: false
+
+      # pre-commit and pre-push: lint, format and types.
+      - id: ruff-check
+        name: ruff check
+        entry: scripts/hooks/guard.sh uv run ruff check .
+        language: system
+        stages: [pre-commit, pre-push]
+        always_run: true
+        pass_filenames: false
+
+      - id: ruff-format
+        name: ruff format --check
+        entry: scripts/hooks/guard.sh uv run ruff format --check .
+        language: system
+        stages: [pre-commit, pre-push]
+        always_run: true
+        pass_filenames: false
+
+      - id: mypy
+        name: mypy
+        entry: scripts/hooks/guard.sh uv run mypy
+        language: system
+        stages: [pre-commit, pre-push]
+        always_run: true
+        pass_filenames: false
+
+      # pre-commit: general checks on the staged files.
+      - id: trailing-whitespace
+        name: trailing whitespace
+        entry: scripts/hooks/guard.sh uv run trailing-whitespace-fixer
+        language: system
+        types: [text]
+        stages: [pre-commit]
+
+      - id: end-of-file
+        name: end of file
+        entry: scripts/hooks/guard.sh uv run end-of-file-fixer
+        language: system
+        types: [text]
+        stages: [pre-commit]
+
+      - id: check-yaml
+        name: yaml syntax
+        entry: scripts/hooks/guard.sh uv run check-yaml
+        language: system
+        types: [yaml]
+        stages: [pre-commit]
+
+      - id: check-added-large-files
+        name: large files
+        entry: scripts/hooks/guard.sh uv run check-added-large-files
+        language: system
+        stages: [pre-commit]
+
+      - id: check-merge-conflict
+        name: merge conflict markers
+        entry: scripts/hooks/guard.sh uv run check-merge-conflict
+        language: system
+        types: [text]
+        stages: [pre-commit]
+
+      - id: detect-private-key
+        name: private keys
+        entry: scripts/hooks/guard.sh uv run detect-private-key
+        language: system
+        types: [text]
+        stages: [pre-commit]
+
+      # Secrets: staged changes on commit, the whole history on push.
+      - id: gitleaks-staged
+        name: gitleaks (staged)
+        entry: scripts/hooks/guard.sh gitleaks git --pre-commit --staged --no-banner --redact
+        language: system
+        stages: [pre-commit]
+        always_run: true
+        pass_filenames: false
+
+      - id: gitleaks-history
+        name: gitleaks (history)
+        entry: scripts/hooks/guard.sh gitleaks git --no-banner --redact
+        language: system
+        stages: [pre-push]
+        always_run: true
+        pass_filenames: false
+
+      # pre-push: tests.
+      - id: pytest
+        name: pytest
+        entry: scripts/hooks/guard.sh uv run pytest
+        language: system
+        stages: [pre-push]
+        always_run: true
+        pass_filenames: false
+
+      # commit-msg: <gitmoji> <type>(<scope>): <subject>.
+      - id: check-commit-msg
+        name: commit message
+        entry: scripts/hooks/guard.sh scripts/hooks/check-commit-msg.sh
+        language: system
+        stages: [commit-msg]
+
+      # prepare-commit-msg: local merges become "🔀 merge(<origin>): into <destination>".
+      - id: format-merge-msg
+        name: merge commit message
+        entry: scripts/hooks/guard.sh scripts/hooks/format-merge-msg.sh
+        language: system
+        stages: [prepare-commit-msg]
