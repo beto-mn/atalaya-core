@@ -1,0 +1,243 @@
+{
+  "schema_version": 1,
+  "diagram_type": "dataflow",
+  "meta": {
+    "title": "Radar capture flow",
+    "locale": "en",
+    "output": ".archify/radar-capture.html",
+    "quality_profile": "showcase"
+  },
+  "stages": [
+    {
+      "label": "Inputs"
+    },
+    {
+      "label": "Run"
+    },
+    {
+      "label": "Normalize"
+    },
+    {
+      "label": "Store (SQLite)"
+    },
+    {
+      "label": "Read"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "config",
+      "type": "external",
+      "label": "Source config",
+      "sublabel": "outside the repo",
+      "stage": 0,
+      "row": 0,
+      "tag": "Source"
+    },
+    {
+      "id": "feeds",
+      "type": "external",
+      "label": "Source feeds",
+      "sublabel": "RSS, YouTube, Trends",
+      "stage": 0,
+      "row": 1,
+      "tag": "legitimate access"
+    },
+    {
+      "id": "owner",
+      "type": "frontend",
+      "label": "Owner",
+      "sublabel": "pastes a link",
+      "stage": 0,
+      "row": 2,
+      "tag": "manual"
+    },
+    {
+      "id": "scheduler",
+      "type": "backend",
+      "label": "Scheduler",
+      "sublabel": "inside api",
+      "stage": 1,
+      "row": 0,
+      "tag": "BR-RAD-005"
+    },
+    {
+      "id": "collector",
+      "type": "backend",
+      "label": "Collector",
+      "sublabel": "one run per source",
+      "stage": 1,
+      "row": 1,
+      "tag": "no AI"
+    },
+    {
+      "id": "manual",
+      "type": "security",
+      "label": "Manual capture",
+      "sublabel": "POST /api/radar/items",
+      "stage": 1,
+      "row": 2,
+      "tag": "BR-RAD-007"
+    },
+    {
+      "id": "normalize",
+      "type": "backend",
+      "label": "Normalize + dedupe",
+      "sublabel": "unique url_normalized",
+      "stage": 2,
+      "row": 1,
+      "tag": "BR-RAD-002"
+    },
+    {
+      "id": "retention",
+      "type": "backend",
+      "label": "Retention job",
+      "sublabel": "expires_at passed",
+      "stage": 2,
+      "row": 0,
+      "tag": "BR-RAD-003"
+    },
+    {
+      "id": "runs",
+      "type": "database",
+      "label": "JobRun",
+      "sublabel": "one row per run",
+      "stage": 3,
+      "row": 0,
+      "tag": "durable"
+    },
+    {
+      "id": "items",
+      "type": "database",
+      "label": "CapturedItem",
+      "sublabel": "data stored as is",
+      "stage": 3,
+      "row": 1,
+      "tag": "durable"
+    },
+    {
+      "id": "api",
+      "type": "backend",
+      "label": "Radar API",
+      "sublabel": "GET items, sources",
+      "stage": 4,
+      "row": 1,
+      "tag": "read"
+    }
+  ],
+  "flows": [
+    {
+      "from": "config",
+      "to": "scheduler",
+      "label": "sources, schedule",
+      "variant": "default"
+    },
+    {
+      "from": "scheduler",
+      "to": "collector",
+      "label": "run due job",
+      "variant": "default"
+    },
+    {
+      "from": "scheduler",
+      "to": "retention",
+      "label": "run due job",
+      "variant": "default"
+    },
+    {
+      "from": "feeds",
+      "to": "collector",
+      "label": "entries, metrics",
+      "variant": "emphasis"
+    },
+    {
+      "from": "owner",
+      "to": "manual",
+      "label": "url, platform",
+      "variant": "default"
+    },
+    {
+      "from": "collector",
+      "to": "normalize",
+      "label": "raw entries",
+      "variant": "emphasis"
+    },
+    {
+      "from": "manual",
+      "to": "normalize",
+      "label": "valid https link",
+      "classification": "else 422",
+      "variant": "security"
+    },
+    {
+      "from": "normalize",
+      "to": "items",
+      "label": "new or updated items",
+      "classification": "manual dup: 409",
+      "variant": "emphasis"
+    },
+    {
+      "from": "scheduler",
+      "to": "runs",
+      "label": "capture JobRun",
+      "classification": "ok | error_code",
+      "variant": "default",
+      "route": "top-channel"
+    },
+    {
+      "from": "retention",
+      "to": "items",
+      "label": "refresh or erase",
+      "variant": "dashed"
+    },
+    {
+      "from": "retention",
+      "to": "runs",
+      "label": "retention JobRun",
+      "variant": "default",
+      "route": "straight"
+    },
+    {
+      "from": "items",
+      "to": "api",
+      "label": "items, ratio",
+      "variant": "emphasis"
+    },
+    {
+      "from": "runs",
+      "to": "api",
+      "label": "last_status",
+      "variant": "default"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "rose",
+      "title": "Failure isolation",
+      "items": [
+        "A failing source writes JobRun status=error with an error_code",
+        "The other sources keep running",
+        "The sources endpoint shows last_status per source"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Dedupe and manual capture",
+      "items": [
+        "url_normalized is unique: a re-capture creates no row",
+        "Manual duplicate: 409 with existing_id",
+        "Manual: https URL and a closed platform list, else 422"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Retention and recovery",
+      "items": [
+        "expires_at = metrics.read_at + retention_days",
+        "On expiry: refresh, or erase source fields; note and state are kept",
+        "On start and on every scheduler check, each overdue job runs once",
+        "Captured content is data, never instructions"
+      ]
+    }
+  ]
+}
