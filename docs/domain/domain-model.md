@@ -67,7 +67,7 @@ Each list is closed: a value outside it is rejected. Extending a list is a code 
 | `platform` | `youtube` \| `web` \| `google_trends` \| `instagram` \| `tiktok` \| `linkedin` \| `x` \| `creative_center` |
 | `platform` for manual captures | `instagram` \| `tiktok` \| `linkedin` \| `x` \| `creative_center` (BR-RAD-007) |
 | `market` | `us` \| `cn` \| `mx` |
-| `format` | `long_video` \| `short` \| `article` \| `podcast` \| `post` \| `carousel` |
+| `format` | `long_video` \| `short` \| `article` \| `podcast` \| `post` \| `carousel` \| `trend` |
 
 ### `Source`
 
@@ -113,6 +113,7 @@ One post, video, article or trend stored by the radar. **Durable table**: its da
 | `title` | text or null | |
 | `excerpt` | text or null | Short description or excerpt from the source; never the full content |
 | `format` | from the `format` list, or null | |
+| `approx_traffic` | text or null | Approximate search traffic of a trend, as the source writes it, for example `500+`. Only `trend` items have it, and only when the feed gives it. Text, not a number: the source gives a range |
 | `duration_s` | integer or null | Seconds, for audio and video |
 | `language` | text or null | Language code, for example `en` |
 | `published_at` | datetime or null | Publication date at the source |
@@ -127,7 +128,11 @@ One post, video, article or trend stored by the radar. **Durable table**: its da
 
 Never stored: user comments, follower data, or the videos and images themselves. Only the link.
 
-Fields owned by the source (`title`, `excerpt`, `format`, `duration_s`, `language`, `published_at`, `metrics`, `outlier_ratio`) are the ones retention refreshes or erases. Fields owned by the radar or the owner (`id`, `source_id`, `platform`, `market`, `account`, `url`, `url_normalized`, `captured_at`, `origin`, `note`, `state`, `state_changed_at`) are kept (BR-RAD-003).
+**Metrics in the table.** The `metrics` object is stored as four columns: `views`, `likes` and `comments` hold the counts and `metrics_read_at` holds `read_at`. All four are null for sources that give no public metrics, such as RSS feeds and Trends: their items have no `outlier_ratio` either.
+
+**Trend items.** A trend is one search term from a Trends feed (`format = trend`, `platform = google_trends`). The title is the term, `approx_traffic` is its traffic, `account` is null and `published_at` is the date of the entry. Every entry of a Trends feed carries the same link (the feed itself), so the collector builds the `url` from the term and the country: `https://trends.google.com/trends/explore?q=<term>&geo=<country>`, where the country is the `market` of the source in upper case. The same term on another day has the same URL, so it updates the existing item (BR-RAD-002) instead of creating a new one. The pictures and news items of the feed are not stored.
+
+Fields owned by the source (`title`, `excerpt`, `format`, `approx_traffic`, `duration_s`, `language`, `published_at`, `metrics`, `outlier_ratio`) are the ones retention refreshes or erases. Fields owned by the radar or the owner (`id`, `source_id`, `platform`, `market`, `account`, `url`, `url_normalized`, `captured_at`, `origin`, `note`, `state`, `state_changed_at`) are kept (BR-RAD-003).
 
 **AI judgment (phase 3).** AI judgment is stored apart, keyed by item id, and never modifies `CapturedItem`. It is not defined here.
 
