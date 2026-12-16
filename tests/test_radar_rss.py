@@ -12,7 +12,8 @@ import httpx
 import pytest
 from conftest import DASHBOARD_URL, LOOPBACK_SOURCE
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine, func
+from sqlalchemy import Engine, event, func
+from sqlalchemy.exc import OperationalError
 from sqlmodel import Session, col, select
 
 from atalaya_core.config import Settings
@@ -34,6 +35,7 @@ from atalaya_core.radar.rss import (
     rss_jobs,
 )
 from atalaya_core.radar.sources import Source
+from atalaya_core.radar.store import store_items
 
 FIXTURES = Path(__file__).parent / "fixtures"
 NOW = datetime(2026, 12, 16, 9, 0, tzinfo=UTC)
@@ -201,6 +203,52 @@ def test_running_a_capture_twice_does_not_duplicate_anything(engine: Engine) -> 
     assert first.items_new == 2
     assert second == JobResult(items_new=0)
     assert [(item.id, item.url_normalized) for item in stored_items(engine)] == rows
+
+
+def test_a_writer_that_saves_a_url_of_the_batch_right_after_its_first_read_waits_for_the_commit(
+    engine: Engine,
+) -> None:
+    def captured(name: str, origin: str) -> CapturedItem:
+        url = f"https://blog.example.com/posts/{name}"
+        return CapturedItem(
+            source_id="src_example_blog",
+            platform="web",
+            url=url,
+            url_normalized=url,
+            title=name,
+            captured_at=NOW,
+            origin=origin,
+        )
+
+    rival_outcome: list[str] = []
+
+    def save_the_first_url_from_another_connection(
+        _connection: Any, _cursor: Any, statement: str, *_: Any
+    ) -> None:
+        # Runs right after the batch read that its first URL is new, before it writes anything.
+        if rival_outcome or not statement.startswith("SELECT"):
+            return
+        rival_outcome.append("saved")
+        with Session(engine) as rival:
+            rival.connection().exec_driver_sql("PRAGMA busy_timeout=50")
+            rival.add(captured("one", "manual"))
+            try:
+                rival.commit()
+            except OperationalError:
+                rival_outcome[0] = "waited"
+
+    batch = [captured("one", "auto"), captured("two", "auto"), captured("three", "auto")]
+    event.listen(engine, "after_cursor_execute", save_the_first_url_from_another_connection)
+
+    inserted = store_items(engine, batch)
+
+    assert inserted == 3
+    assert rival_outcome == ["waited"]
+    assert [(item.title, item.origin) for item in stored_items(engine)] == [
+        ("one", "auto"),
+        ("three", "auto"),
+        ("two", "auto"),
+    ]
 
 
 def test_the_same_page_with_another_spelling_is_not_stored_twice(engine: Engine) -> None:
