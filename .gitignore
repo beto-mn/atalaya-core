@@ -231,3 +231,6 @@ __marimo__/
 *.sqlite-*
 *.sqlite3-*
 .archify/
+
+# Radar sources file: it lives outside the repo; this keeps a copy made by mistake out of git.
+radar-sources.json

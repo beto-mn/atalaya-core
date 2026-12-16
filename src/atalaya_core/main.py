@@ -23,6 +23,10 @@ def create_app(
 ) -> FastAPI:
     settings = settings or Settings()
     logging.getLogger("atalaya_core").setLevel(settings.log_level)
+    # BR-SEC-006: httpx logs the full URL of every request at INFO and httpcore logs the
+    # host at DEBUG, and the list of radar sources is private.
+    for noisy_logger in ("httpx", "httpcore"):
+        logging.getLogger(noisy_logger).setLevel(logging.WARNING)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:

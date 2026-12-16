@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>Example Blog</title>
+    <link>https://blog.example.com/</link>
+    <description>An invented blog.</description>
+    <language>en-us</language>
+    <item>
+      <title>First example post</title>
+      <link>https://Blog.Example.com:443/posts/first/?utm_source=feed&amp;utm_medium=rss#intro</link>
+      <description>&lt;p&gt;An &lt;b&gt;invented&lt;/b&gt; summary with &lt;a href="https://example.com/x"&gt;a link&lt;/a&gt;.&lt;/p&gt;</description>
+      <pubDate>Mon, 14 Dec 2026 10:00:00 -0500</pubDate>
+    </item>
+    <item>
+      <title>Second example post</title>
+      <link>https://blog.example.com/posts/second</link>
+      <description>Plain summary.</description>
+      <pubDate>Sun, 13 Dec 2026 09:30:00 GMT</pubDate>
+    </item>
+  </channel>
+</rss>

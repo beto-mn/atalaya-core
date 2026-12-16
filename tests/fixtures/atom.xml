@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xml:lang="es">
+  <title>Example Newsletter</title>
+  <id>https://newsletter.example.org/</id>
+  <updated>2026-12-10T12:00:00Z</updated>
+  <entry>
+    <title>Edicion de ejemplo</title>
+    <id>https://newsletter.example.org/p/edicion-1</id>
+    <link rel="alternate" href="https://newsletter.example.org/p/edicion-1"/>
+    <updated>2026-12-10T12:00:00Z</updated>
+    <summary>Un resumen inventado.</summary>
+  </entry>
+</feed>
