@@ -1,10 +1,8 @@
-# PR title validation — adapted from muush.dev's pr-title.yml (itself from sumo-ayce).
-# Atalaya changes:
-#   - gitmoji ↔ type pairs match the /commit skill table (style = 🎨).
-#   - the title must end with the Linear ID "(ATA-<n>)", and it must match
-#     the ID in the branch name (ata-<n>-<word>).
-#   - breaking changes ("!") may use 💥 instead of the type gitmoji.
-#   - validate only: no auto-fix, so the workflow never edits the PR.
+# PR title validation. The title follows the same rules as the commit-msg hook
+# (scripts/hooks/check-commit-msg.sh), with two differences:
+#   - the gitmoji is required;
+#   - the title ends with the issue ID "(ATA-<n>)", equal to the ID in the branch name.
+# Validate only: no auto-fix, so the workflow never edits the PR.
 
 name: PR title
 
@@ -24,57 +22,37 @@ jobs:
     name: Validate PR title
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
       - name: Validate
         env:
           TITLE: ${{ github.event.pull_request.title }}
           BRANCH: ${{ github.head_ref }}
         run: |
           set -u
-          TYPES="feat|fix|docs|style|refactor|test|chore|perf|ci|build|revert"
-
-          # Accept each emoji with or without the variation selector (U+FE0F).
-          expected_emojis() {
-            case "$1" in
-              feat)     echo "✨" ;;
-              fix)      echo "🐛" ;;
-              docs)     echo "📝" ;;
-              style)    echo "🎨" ;;
-              refactor) echo "♻️ ♻" ;;
-              test)     echo "✅" ;;
-              chore)    echo "🔧" ;;
-              perf)     echo "⚡️ ⚡" ;;
-              ci)       echo "👷" ;;
-              build)    echo "🏗️ 🏗" ;;
-              revert)   echo "⏪" ;;
-            esac
-          }
 
           fail() {
-            echo "❌ $1"
-            echo "   Format:  <gitmoji> <type>(<scope>)?(!)?: <description> (ATA-<n>)"
-            echo "   Example: ✨ feat(api): add monthly expenses endpoint (ATA-12)"
+            echo "error: $1"
+            echo "  format:  <gitmoji> <type>(<scope>): <subject> (ATA-<n>)"
+            echo "  example: ✨ feat(api): add monthly expenses endpoint (ATA-12)"
             exit 1
           }
 
-          FIRST_WORD=$(printf '%s' "$TITLE" | awk '{print $1}')
-          REST=$(printf '%s' "$TITLE" | cut -d' ' -f2-)
+          title_pattern='^(.+) \(ATA-([0-9]+)\)$'
+          branch_pattern='^((feat|fix|chore|docs|refactor|test|ci|build|perf|style|hotfix)/)?ata-([0-9]+)-[a-z0-9]+$'
 
-          printf '%s' "$REST" | grep -qE "^($TYPES)(\([a-z0-9-]+\))?!?: .+ \(ATA-[0-9]+\)$" \
-            || fail "Title does not match the convention: '$TITLE'"
+          [[ "$TITLE" =~ $title_pattern ]] || fail "the title must end with (ATA-<n>): '$TITLE'"
+          message="${BASH_REMATCH[1]}"
+          title_id="${BASH_REMATCH[2]}"
 
-          TYPE=$(printf '%s' "$REST" | grep -oE "^($TYPES)")
-          match=0
-          # Breaking changes may use 💥 (as the /commit skill does: "💥 feat(api)!: ...").
-          ALLOWED="$(expected_emojis "$TYPE")"
-          printf '%s' "$REST" | grep -qE "^[a-z]+(\([a-z0-9-]+\))?!: " && ALLOWED="$ALLOWED 💥"
-          for e in $ALLOWED; do
-            [ "$FIRST_WORD" = "$e" ] && match=1
-          done
-          [ "$match" = 1 ] || fail "Gitmoji mismatch for '$TYPE'. Expected: $(expected_emojis "$TYPE" | awk '{print $1}'). You used: $FIRST_WORD"
+          [[ "$BRANCH" =~ $branch_pattern ]] || fail "branch '$BRANCH' does not follow <type>/ata-<n>-<word>"
+          branch_id="${BASH_REMATCH[3]}"
 
-          TITLE_ID=$(printf '%s' "$TITLE" | grep -oE '\(ATA-[0-9]+\)$' | grep -oE '[0-9]+')
-          BRANCH_ID=$(printf '%s' "$BRANCH" | sed -nE 's/^ata-([0-9]+)-[a-z0-9]+$/\1/p')
-          [ -n "$BRANCH_ID" ] || fail "Branch '$BRANCH' does not follow ata-<n>-<word>"
-          [ "$TITLE_ID" = "$BRANCH_ID" ] || fail "Title says ATA-$TITLE_ID but the branch is ATA-$BRANCH_ID"
+          [ "$title_id" = "$branch_id" ] || fail "the title says ATA-$title_id but the branch is ATA-$branch_id"
 
-          echo "✅ PR title is valid: $TITLE"
+          printf '%s\n' "$message" > "$RUNNER_TEMP/pr-title.txt"
+          scripts/hooks/check-commit-msg.sh --require-gitmoji "$RUNNER_TEMP/pr-title.txt"
+
+          echo "PR title is valid: $TITLE"
