@@ -225,6 +225,7 @@ __marimo__/
 # Atalaya
 .venv/
 *.db
+*.db-*
 *.sqlite
 *.sqlite3
 *.sqlite-*

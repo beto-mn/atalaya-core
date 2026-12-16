@@ -1,4 +1,5 @@
 import logging
+from collections.abc import Callable
 
 import pytest
 from fastapi import FastAPI
@@ -24,8 +25,8 @@ def test_wrong_method_returns_method_not_allowed_code(client: TestClient) -> Non
     assert response.json() == {"error_code": "method_not_allowed"}
 
 
-def _app_with_failing_routes() -> FastAPI:
-    app = create_app(Settings())
+def _app_with_failing_routes(settings: Settings) -> FastAPI:
+    app = create_app(settings)
 
     @app.get("/api/test/boom")
     def boom() -> None:
@@ -38,8 +39,10 @@ def _app_with_failing_routes() -> FastAPI:
     return app
 
 
-def test_invalid_input_returns_validation_error_code() -> None:
-    client = TestClient(_app_with_failing_routes())
+def test_invalid_input_returns_validation_error_code(
+    settings: Settings, make_client: Callable[[FastAPI], TestClient]
+) -> None:
+    client = make_client(_app_with_failing_routes(settings))
 
     response = client.get("/api/test/items/not-a-number")
 
@@ -49,8 +52,10 @@ def test_invalid_input_returns_validation_error_code() -> None:
 
 def test_unhandled_exception_returns_internal_error_without_leaking(
     caplog: pytest.LogCaptureFixture,
+    settings: Settings,
+    make_client: Callable[[FastAPI], TestClient],
 ) -> None:
-    client = TestClient(_app_with_failing_routes())
+    client = make_client(_app_with_failing_routes(settings))
 
     with caplog.at_level(logging.DEBUG):
         response = client.get("/api/test/boom")
