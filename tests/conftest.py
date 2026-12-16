@@ -6,8 +6,10 @@ from typing import Protocol
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from sqlalchemy import Engine
 
 from atalaya_core.config import Settings
+from atalaya_core.db import create_db_engine, run_migrations
 from atalaya_core.main import create_app
 
 DASHBOARD_URL = "http://localhost:9000"
@@ -35,6 +37,15 @@ def _temporary_db_path(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
 @pytest.fixture
 def settings(tmp_path: Path) -> Settings:
     return Settings(db_path=tmp_path / "atalaya.db")
+
+
+@pytest.fixture
+def engine(tmp_path: Path) -> Iterator[Engine]:
+    """A migrated SQLite database of its own, for tests that use the engine directly."""
+    engine = create_db_engine(tmp_path / "engine.db")
+    run_migrations(engine)
+    yield engine
+    engine.dispose()
 
 
 @pytest.fixture

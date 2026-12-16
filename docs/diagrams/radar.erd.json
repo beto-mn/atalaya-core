@@ -1,0 +1,251 @@
+{
+  "schema_version": 1,
+  "diagram_type": "erd",
+  "meta": {
+    "title": "Radar data model",
+    "locale": "en",
+    "output": ".archify/radar.html",
+    "quality_profile": "showcase",
+    "subtitle": "captured_item indexes: state; (outlier_ratio, id); (COALESCE(published_at, captured_at), id). job_run index: (job, source_id, started_at). Source is configuration, not a table"
+  },
+  "layout": {
+    "mode": "grid",
+    "gapX": 96,
+    "gapY": 40
+  },
+  "entities": [
+    {
+      "id": "source",
+      "label": "Source",
+      "sublabel": "configuration file, not a table",
+      "tag": "configuration",
+      "row": 0,
+      "col": 0,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "text",
+          "key": "pk"
+        },
+        {
+          "name": "name",
+          "type": "text"
+        },
+        {
+          "name": "kind",
+          "type": "text"
+        },
+        {
+          "name": "market",
+          "type": "text"
+        },
+        {
+          "name": "platform",
+          "type": "text"
+        },
+        {
+          "name": "account",
+          "type": "text"
+        },
+        {
+          "name": "url",
+          "type": "text"
+        },
+        {
+          "name": "schedule",
+          "type": "text"
+        },
+        {
+          "name": "retention_days",
+          "type": "integer"
+        }
+      ]
+    },
+    {
+      "id": "captured_item",
+      "label": "captured_item",
+      "sublabel": "unique: url_normalized; indexes: state, (outlier_ratio, id), (COALESCE(published_at, captured_at), id)",
+      "tag": "radar",
+      "row": 0,
+      "col": 1,
+      "width": 330,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "VARCHAR NOT NULL",
+          "key": "pk"
+        },
+        {
+          "name": "source_id",
+          "type": "VARCHAR NOT NULL",
+          "key": [
+            "fk"
+          ],
+          "references": "source.id"
+        },
+        {
+          "name": "platform",
+          "type": "VARCHAR NOT NULL"
+        },
+        {
+          "name": "market",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "account",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "url",
+          "type": "VARCHAR NOT NULL"
+        },
+        {
+          "name": "url_normalized",
+          "type": "VARCHAR NOT NULL",
+          "key": "uk"
+        },
+        {
+          "name": "title",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "excerpt",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "format",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "approx_traffic",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "duration_s",
+          "type": "INTEGER"
+        },
+        {
+          "name": "language",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "published_at",
+          "type": "DATETIME"
+        },
+        {
+          "name": "captured_at",
+          "type": "DATETIME NOT NULL"
+        },
+        {
+          "name": "views",
+          "type": "INTEGER"
+        },
+        {
+          "name": "likes",
+          "type": "INTEGER"
+        },
+        {
+          "name": "comments",
+          "type": "INTEGER"
+        },
+        {
+          "name": "metrics_read_at",
+          "type": "DATETIME"
+        },
+        {
+          "name": "outlier_ratio",
+          "type": "FLOAT"
+        },
+        {
+          "name": "origin",
+          "type": "VARCHAR NOT NULL"
+        },
+        {
+          "name": "note",
+          "type": "TEXT"
+        },
+        {
+          "name": "state",
+          "type": "VARCHAR NOT NULL DEFAULT 'unreviewed'"
+        },
+        {
+          "name": "state_changed_at",
+          "type": "DATETIME"
+        },
+        {
+          "name": "expires_at",
+          "type": "DATETIME"
+        }
+      ]
+    },
+    {
+      "id": "job_run",
+      "label": "job_run",
+      "sublabel": "index: job, source_id, started_at",
+      "tag": "scheduler",
+      "row": 0,
+      "col": 2,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "VARCHAR NOT NULL",
+          "key": "pk"
+        },
+        {
+          "name": "job",
+          "type": "VARCHAR NOT NULL"
+        },
+        {
+          "name": "source_id",
+          "type": "VARCHAR",
+          "key": "fk",
+          "references": "source.id"
+        },
+        {
+          "name": "started_at",
+          "type": "DATETIME NOT NULL"
+        },
+        {
+          "name": "finished_at",
+          "type": "DATETIME"
+        },
+        {
+          "name": "status",
+          "type": "VARCHAR NOT NULL"
+        },
+        {
+          "name": "items_new",
+          "type": "INTEGER NOT NULL DEFAULT 0"
+        },
+        {
+          "name": "error_code",
+          "type": "VARCHAR"
+        }
+      ]
+    }
+  ],
+  "relationships": [
+    {
+      "id": "source_items",
+      "from": "source",
+      "to": "captured_item",
+      "label": "source_id (logical)",
+      "fromCardinality": "one",
+      "toCardinality": "many",
+      "identifying": false,
+      "variant": "dashed"
+    },
+    {
+      "id": "source_runs",
+      "from": "source",
+      "to": "job_run",
+      "label": "source_id (logical)",
+      "fromCardinality": "one",
+      "toCardinality": "many",
+      "toOptional": false,
+      "fromOptional": true,
+      "identifying": false,
+      "variant": "dashed"
+    }
+  ]
+}
