@@ -2,7 +2,7 @@
 
 Shared vocabulary for Atalaya. Each term has its Spanish name (as used in the owner's notes), its name in code, and a definition. Module-specific terms are added when each module is defined.
 
-Related: [`business-rules.md`](business-rules.md), [`domain-model.md`](domain-model.md).
+Related: [`business-rules.md`](business-rules.md), [`domain-model.md`](domain-model.md), [`calculations.md`](calculations.md).
 
 ## Data and sources
 
@@ -53,8 +53,29 @@ Related: [`business-rules.md`](business-rules.md), [`domain-model.md`](domain-mo
 | **Host permitido** | `allowed_hosts` | The accepted values of the `Host` header (for example, `localhost:9000`). Prevents DNS rebinding. |
 | **Origin permitido** | `allowed_origins` | The accepted values of the `Origin` header on requests that write. Prevents other sites from sending writes. |
 
+## Radar
+
+Shared by the content radar (first) and the Tech Radar (later). Capture is done by code, without AI (BR-RAD-001). Rules: `BR-RAD` in [`business-rules.md`](business-rules.md#br-rad--radar).
+
+| Term (ES) | In code | Definition |
+|---|---|---|
+| **Fuente** | `Source` | A place the radar reads from: an RSS feed, a YouTube channel, a trends feed, or the fixed `manual` source. Comes from Atalaya's configuration outside the repo, not from the database. |
+| **Colector** | collector | The code that reads one kind of source, normalizes what it brings and stores it as is. No AI. |
+| **Trabajo programado** | job | A task the scheduler inside the `api` process runs on a period (for example, daily): capturing a source or applying retention. |
+| **Corrida de trabajo** | `JobRun` | One execution of a job: when it started and finished, whether it is `running` or ended `ok` or `error`, how many new items it stored and its `error_code`. |
+| **Elemento capturado** | `CapturedItem` | One post, video, article or trend stored by the radar, with its origin, content, public metrics and the owner's decision. |
+| **URL normalizada** | `url_normalized` | The item's URL in canonical form. It is unique: the same URL is never stored twice (BR-RAD-002). |
+| **Captura manual** | `origin = manual` | An item the owner adds by pasting a link, choosing its platform and optionally adding a note. It belongs to the fixed `manual` source. |
+| **Captura automática** | `origin = auto` | An item stored by a collector. |
+| **Estado del humano** | `state` | The owner's decision on an item: `unreviewed` (sin revisar), `idea` (guardado como idea) or `discarded` (descartado). Reversible (BR-RAD-006). |
+| **Retención** | `retention_days`, `expires_at` | How long a source allows its original data to be kept. When `expires_at` passes, the source's data is refreshed or erased; the owner's note and state stay (BR-RAD-003). |
+| **Qué pegó** | `outlier_ratio` | How many times more views an item got than the median of its account's recent items. `null` when there is not enough data (see [`calculations.md`](calculations.md#outlier_ratio--what-hit)). |
+| **Solo los que pegaron** | `hits_only` | The filter that keeps items with `outlier_ratio >= 3.0` by default. |
+
 ## Calculations
 
 | Term (ES) | In code | Definition |
 |---|---|---|
 | **Cifra determinista** | deterministic figure | A number computed by code from data traceable to its source. An AI may explain figures but never produce them. |
+
+Formulas, defaults and examples live in [`calculations.md`](calculations.md).

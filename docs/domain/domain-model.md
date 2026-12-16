@@ -53,6 +53,99 @@ Every write, proposed or applied. **Durable table.**
 | `superseded_by` | → `WriteLog` or null | The new write created when a conflicted one is proposed again |
 | `error_code` | text or null | A code, never a message with paths or content (BR-SEC-006) |
 
+## Radar entities
+
+Shared by the content radar and, later, the Tech Radar. Capture is done by code: it stores external data as is, without AI (BR-RAD-001). Rules: `BR-RAD` in [`business-rules.md`](business-rules.md#br-rad--radar). The `CapturedItem` and `Source` fields match the radar API contract one to one (`GET /api/radar/items`, `GET /api/radar/sources`).
+
+### Closed lists
+
+Each list is closed: a value outside it is rejected. Extending a list is a code and docs change, not a configuration change. A new source with an existing `kind`, `market` and `platform` is configuration only.
+
+| List | Values |
+|---|---|
+| `kind` (of `Source`) | `rss` \| `youtube` \| `trends` \| `manual` |
+| `platform` | `youtube` \| `web` \| `google_trends` \| `instagram` \| `tiktok` \| `linkedin` \| `x` \| `creative_center` |
+| `platform` for manual captures | `instagram` \| `tiktok` \| `linkedin` \| `x` \| `creative_center` (BR-RAD-007) |
+| `market` | `us` \| `cn` \| `mx` |
+| `format` | `long_video` \| `short` \| `article` \| `podcast` \| `post` \| `carousel` |
+
+### `Source`
+
+A place the radar reads from. **Comes from Atalaya's configuration outside the repo, not from the database** (like `Vault`). Adding or removing a source needs no code. The real list of sources never lives in this repo.
+
+`GET /api/radar/sources` exposes `id`, `name`, `kind` and `market`, plus the three derived fields below. The other attributes are internal.
+
+| Attribute | Type | Notes |
+|---|---|---|
+| `id` | text | Stable identifier, for example `src_example_studio`. `CapturedItem` and `JobRun` point to it. Exposed by the API |
+| `name` | text | Display name. Exposed by the API |
+| `kind` | `rss` \| `youtube` \| `trends` \| `manual` | Which collector reads it. Exposed by the API |
+| `market` | `us` \| `cn` \| `mx` or null | Null for the `manual` source: its items carry no market (BR-RAD-007). Exposed by the API |
+| `platform` | `web` (for `rss`) \| `youtube` \| `google_trends` or null | Null for the `manual` source: the owner picks the platform of each item. Internal |
+| `account` | text or null | The account the source follows (for example, a channel handle). Null for trends and for `manual`. Internal |
+| `url` | text or null | Feed or channel URL. Null for `manual`. Internal |
+| `schedule` | period | How often its capture job runs, for example `daily`. Null for `manual`. Internal |
+| `retention_days` | integer or null | How long its original data may be kept. `30` for `youtube`; null (no limit) for `rss`, `trends` and `manual`, unless a source's terms ask for a limit. Internal |
+
+There is always one fixed source with `id = manual` and `kind = manual`: every manual capture belongs to it.
+
+The sources endpoint also exposes three **derived** fields, read from the latest finished capture `JobRun` of the source (a `running` one is skipped); they are not configuration:
+
+| Field | Derived from |
+|---|---|
+| `last_run_at` | `finished_at` of that run, or null if none finished yet |
+| `last_status` | `ok` \| `error` from that run, or `never` if none finished yet |
+| `error_code` | `error_code` of that run, or null |
+
+### `CapturedItem`
+
+One post, video, article or trend stored by the radar. **Durable table**: its data does not come from the vaults.
+
+| Attribute | Type | Notes |
+|---|---|---|
+| `id` | text | Item id |
+| `source_id` | → `Source` | `manual` for manual captures |
+| `platform` | from the `platform` list | |
+| `market` | from the `market` list, or null | Copied from the source; null for manual captures |
+| `account` | text or null | Copied from the source or read from the entry |
+| `url` | text | The URL as received |
+| `url_normalized` | text, **unique** | Canonical form of `url` (BR-RAD-002). Not exposed by the API |
+| `title` | text or null | |
+| `excerpt` | text or null | Short description or excerpt from the source; never the full content |
+| `format` | from the `format` list, or null | |
+| `duration_s` | integer or null | Seconds, for audio and video |
+| `language` | text or null | Language code, for example `en` |
+| `published_at` | datetime or null | Publication date at the source |
+| `captured_at` | datetime | When the radar stored it |
+| `metrics` | object | `{views, likes, comments, read_at}`; each value integer or null; `read_at` is when they were read. Public metrics only |
+| `outlier_ratio` | number or null | "What hit" ([`calculations.md`](calculations.md#outlier_ratio--what-hit)); null when there is no data |
+| `origin` | `auto` \| `manual` | |
+| `note` | text or null | The owner's note (manual captures) |
+| `state` | `unreviewed` \| `idea` \| `discarded` | The owner's decision (BR-RAD-006). Starts as `unreviewed` |
+| `state_changed_at` | datetime or null | Last change of `state`. Not exposed by the API |
+| `expires_at` | datetime or null | `metrics.read_at` (or `captured_at` when there are no metrics) + the source's `retention_days`. Renewed by every re-capture or refresh; null when the source has no limit or after its source fields are erased (BR-RAD-003). Not exposed by the API |
+
+Never stored: user comments, follower data, or the videos and images themselves. Only the link.
+
+Fields owned by the source (`title`, `excerpt`, `format`, `duration_s`, `language`, `published_at`, `metrics`, `outlier_ratio`) are the ones retention refreshes or erases. Fields owned by the radar or the owner (`id`, `source_id`, `platform`, `market`, `account`, `url`, `url_normalized`, `captured_at`, `origin`, `note`, `state`, `state_changed_at`) are kept (BR-RAD-003).
+
+**AI judgment (phase 3).** AI judgment is stored apart, keyed by item id, and never modifies `CapturedItem`. It is not defined here.
+
+### `JobRun`
+
+One execution of a scheduled job. **Durable table.**
+
+| Attribute | Type | Notes |
+|---|---|---|
+| `id` | text | Run id |
+| `job` | `capture` \| `retention` | Which job ran |
+| `source_id` | → `Source` or null | The source captured; null for `retention`, which covers every source |
+| `started_at` | datetime | |
+| `finished_at` | datetime or null | Null while it runs |
+| `status` | `running` \| `ok` \| `error` | `running` until `finished_at` is set |
+| `items_new` | integer | Items stored for the first time in this run. Re-captured URLs do not count |
+| `error_code` | text or null | A code such as `fetch_timeout`, never a message with content (BR-SEC-006) |
+
 ## Rebuildable vs durable
 
 | Table | Kind | If it is dropped… |
@@ -60,6 +153,8 @@ Every write, proposed or applied. **Durable table.**
 | `Note` and full-text search | Rebuildable | Regenerated by reading the vaults |
 | Module caches (for example, computed metrics) | Rebuildable | Recomputed |
 | `WriteLog` | **Durable** | The write history is lost: it is backed up |
+| `CapturedItem` | **Durable** | Owner notes and states are lost; captured data could be fetched again only while the sources still have it: it is backed up |
+| `JobRun` | **Durable** | The capture history and source status are lost: it is backed up |
 | Chat conversations (chat module) | **Durable** | Backed up |
 | Phase 2 finance data | **Durable, source of truth** | Continuous replication |
 
@@ -73,6 +168,55 @@ erDiagram
     Vault ||--o{ WriteLog : "target of"
     Note  |o--o{ WriteLog : "written by (by path)"
 ```
+
+### Radar entities
+
+```mermaid
+erDiagram
+    Source ||--o{ CapturedItem : "captured from"
+    Source |o--o{ JobRun : "captured by"
+    Source {
+        text id
+        text kind
+        text market
+        text platform
+        int retention_days
+    }
+    CapturedItem {
+        text id
+        text source_id
+        text url_normalized "unique"
+        number outlier_ratio
+        text origin
+        text state
+        datetime expires_at
+    }
+    JobRun {
+        text id
+        text job
+        text source_id
+        text status
+        int items_new
+        text error_code
+    }
+```
+
+`Source` is configuration, not a table: `source_id` is a reference to it, not a database foreign key. A `retention` run has no source.
+
+### Owner states of a captured item
+
+```mermaid
+stateDiagram-v2
+    [*] --> unreviewed: captured (auto or manual)
+    unreviewed --> idea: save as idea
+    unreviewed --> discarded: discard
+    idea --> discarded: discard
+    discarded --> idea: save as idea
+    idea --> unreviewed: undo
+    discarded --> unreviewed: undo
+```
+
+There is no final state: every change is reversible (BR-RAD-006).
 
 ### Write states
 
