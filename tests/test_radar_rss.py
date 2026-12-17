@@ -182,6 +182,37 @@ def test_an_atom_feed_is_read_the_same_way(engine: Engine) -> None:
     assert item.excerpt == "Un resumen inventado."
 
 
+def test_a_date_that_cannot_be_stored_leaves_the_published_date_empty(engine: Engine) -> None:
+    # feedparser reads this as the year 10000 once the offset is applied, which `datetime` rejects.
+    body = b"""<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>Example Newsletter</title>
+  <id>https://newsletter.example.org/</id>
+  <updated>2026-12-10T12:00:00Z</updated>
+  <entry>
+    <title>Far future</title>
+    <id>https://newsletter.example.org/p/far-future</id>
+    <link rel="alternate" href="https://newsletter.example.org/p/far-future"/>
+    <published>9999-12-31T23:59:59-12:00</published>
+  </entry>
+  <entry>
+    <title>Regular date</title>
+    <id>https://newsletter.example.org/p/regular</id>
+    <link rel="alternate" href="https://newsletter.example.org/p/regular"/>
+    <published>2026-12-10T12:00:00Z</published>
+  </entry>
+</feed>"""
+    source = make_source(id="src_news", url="https://newsletter.example.org/atom.xml")
+
+    result = capture(source, engine, serving(body))
+
+    assert result == JobResult(items_new=2)
+    assert item_by_title(engine, "Far future").published_at is None
+    assert item_by_title(engine, "Regular date").published_at == datetime(
+        2026, 12, 10, 12, 0, tzinfo=UTC
+    )
+
+
 def test_an_entry_with_an_audio_enclosure_is_a_podcast_with_its_duration(engine: Engine) -> None:
     source = make_source(id="src_pod", url="https://podcast.example.net/rss")
 

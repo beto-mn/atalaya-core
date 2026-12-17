@@ -102,8 +102,14 @@ def _clean(value: object) -> str | None:
 
 
 def _utc(moment: struct_time | None) -> datetime | None:
-    # feedparser already converts every date it understands to UTC.
-    return datetime(*moment[:6], tzinfo=UTC) if moment else None
+    # feedparser already converts every date it understands to UTC. One it reads but that
+    # `datetime` cannot hold (year 10000 after the offset is applied) counts as unreadable.
+    if not moment:
+        return None
+    try:
+        return datetime(*moment[:6], tzinfo=UTC)
+    except ValueError:
+        return None
 
 
 def _duration_s(value: object) -> int | None:
