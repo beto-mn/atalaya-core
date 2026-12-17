@@ -198,7 +198,8 @@ async def capture_source(
     """Capture one feed: download, map every entry and store what is new.
 
     An entry that cannot be mapped is skipped and the run ends with `parse_error`, keeping
-    the items it did store (BR-RAD-004).
+    the items it did store (BR-RAD-004). The store runs in a thread: it may wait for the
+    SQLite write lock, and that wait must not stop the event loop.
     """
     if source.url is None:
         raise JobError(PARSE_ERROR)
@@ -214,7 +215,7 @@ async def capture_source(
             skipped += 1
     if skipped:
         logger.warning("radar_entries_skipped source_id=%s count=%d", source.id, skipped)
-    stored = store_items(engine, items)
+    stored = await asyncio.to_thread(store_items, engine, items)
     return JobResult(items_new=stored, error_code=PARSE_ERROR if skipped else None)
 
 

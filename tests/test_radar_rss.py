@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+import sqlite3
 import threading
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine
@@ -249,6 +250,61 @@ def test_a_writer_that_saves_a_url_of_the_batch_right_after_its_first_read_waits
         ("three", "auto"),
         ("two", "auto"),
     ]
+
+
+def test_waiting_for_the_write_lock_does_not_stop_the_event_loop(
+    engine: Engine, tmp_path: Path
+) -> None:
+    with engine.connect() as connection:
+        connection.exec_driver_sql("PRAGMA busy_timeout=1000")  # a bounded wait if it blocks
+    other_writer = sqlite3.connect(tmp_path / "engine.db", isolation_level=None)
+    other_writer.execute("BEGIN IMMEDIATE")
+
+    async def scenario() -> JobResult:
+        loop = asyncio.get_running_loop()
+        waiting_for_the_lock = asyncio.Event()
+
+        def note_the_wait(_connection: Any, _cursor: Any, statement: str, *_: Any) -> None:
+            if statement == "BEGIN IMMEDIATE":
+                loop.call_soon_threadsafe(waiting_for_the_lock.set)
+
+        event.listen(engine, "before_cursor_execute", note_the_wait)
+        transport = httpx.MockTransport(serving(fixture("rss.xml")))
+        async with httpx.AsyncClient(transport=transport) as client:
+            capture = asyncio.create_task(
+                capture_source(make_source(), engine, client, clock=lambda: NOW)
+            )
+            await waiting_for_the_lock.wait()
+            for _ in range(20):
+                await asyncio.sleep(0)  # the loop still serves other coroutines
+            assert not capture.done()
+            other_writer.execute("COMMIT")
+            return await capture
+
+    try:
+        result = run_scenario(scenario())
+    finally:
+        other_writer.close()
+
+    assert result == JobResult(items_new=2)
+    assert len(stored_items(engine)) == 2
+
+
+def test_several_captures_at_once_store_each_item_once(engine: Engine) -> None:
+    async def scenario() -> list[JobResult]:
+        transport = httpx.MockTransport(serving(fixture("rss.xml")))
+        async with httpx.AsyncClient(transport=transport) as client:
+            return await asyncio.gather(
+                *(
+                    capture_source(make_source(), engine, client, clock=lambda: NOW)
+                    for _ in range(6)
+                )
+            )
+
+    results = run_scenario(scenario())
+
+    assert sorted(result.items_new for result in results) == [0, 0, 0, 0, 0, 2]
+    assert len(stored_items(engine)) == 2
 
 
 def test_the_same_page_with_another_spelling_is_not_stored_twice(engine: Engine) -> None:
