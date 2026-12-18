@@ -1006,6 +1006,77 @@ def test_an_invalid_capture_is_a_validation_error_and_stores_nothing(
     assert api.get(ITEMS).json()["total"] == 0
 
 
+@pytest.mark.parametrize(
+    "path",
+    ["/p/\U0001f468\u200d\U0001f469\u200d\U0001f467", "/a\u00a0b"],
+    ids=["compound emoji with ZWJ", "no-break space"],
+)
+def test_a_manual_capture_accepts_an_unencoded_path_with_printable_unicode(
+    api: TestClient, stored: Callable[[str], CapturedItem], path: str
+) -> None:
+    url = f"https://www.example.com{path}"
+
+    response = post(api, {"url": url, "platform": "x"})
+
+    assert response.status_code == 201
+    assert response.json()["url"] == url
+    assert stored(response.json()["id"]).url_normalized == url
+
+
+@pytest.mark.parametrize(
+    "char",
+    ["\t", "\n", "\x00", "\x7f", "\u202e", "\u2066", "\u2028", "\u2029"],
+    ids=["tab", "newline", "nul", "del", "U+202E", "U+2066", "U+2028", "U+2029"],
+)
+@pytest.mark.parametrize(
+    "template",
+    [
+        "https://www.exa{}mple.com/p/1",
+        "https://www.example.com/p{}/1",
+        "https://www.example.com/p/1?q={}1",
+        "https://www.example.com/p/1#a{}b",
+    ],
+    ids=["host", "path", "query", "fragment"],
+)
+def test_a_control_character_anywhere_in_the_url_is_a_validation_error(
+    api: TestClient, template: str, char: str
+) -> None:
+    response = post(api, {"url": template.format(char), "platform": "x"})
+
+    assert response.status_code == 422
+    assert response.json() == VALIDATION_ERROR
+    assert api.get(ITEMS).json()["total"] == 0
+
+
+def test_a_manual_capture_url_can_have_up_to_2083_characters(api: TestClient) -> None:
+    prefix = "https://www.example.com/"
+
+    accepted = post(api, {"url": prefix + "a" * (2083 - len(prefix)), "platform": "x"})
+    rejected = post(api, {"url": prefix + "a" * (2084 - len(prefix)), "platform": "x"})
+
+    assert accepted.status_code == 201
+    assert rejected.status_code == 422
+    assert rejected.json() == VALIDATION_ERROR
+    assert api.get(ITEMS).json()["total"] == 1
+
+
+def test_the_url_limit_of_2083_counts_utf8_bytes_not_characters(api: TestClient) -> None:
+    prefix = "https://www.example.com/"
+    room = 2083 - len(prefix)  # "é" takes two bytes
+    at_limit = prefix + "é" * (room // 2) + "a" * (room % 2)
+    over_limit = prefix + "é" * (room // 2 + 1)
+
+    accepted = post(api, {"url": at_limit, "platform": "x"})
+    rejected = post(api, {"url": over_limit, "platform": "x"})
+
+    assert (len(at_limit.encode()), len(over_limit.encode())) == (2083, 2084)
+    assert len(at_limit) < 2083
+    assert accepted.status_code == 201
+    assert rejected.status_code == 422
+    assert rejected.json() == VALIDATION_ERROR
+    assert api.get(ITEMS).json()["total"] == 1
+
+
 def test_a_manual_capture_accepts_a_note_of_2000_characters(api: TestClient) -> None:
     response = post(
         api, {"url": "https://www.example.com/p/1", "platform": "x", "note": "n" * 2000}

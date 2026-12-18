@@ -1,4 +1,5 @@
 import logging
+import unicodedata
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Any, Literal, Self
@@ -153,15 +154,24 @@ class RadarItemUpdate(BaseModel):
         return changes
 
 
+_HIDDEN_CONTROLS = frozenset(
+    chr(code) for code in (*range(0x202A, 0x202F), *range(0x2066, 0x206A), 0x2028, 0x2029)
+)
+
+
+def _is_control(char: str) -> bool:
+    return unicodedata.category(char) == "Cc" or char in _HIDDEN_CONTROLS
+
+
 def _check_manual_url(url: str) -> str:
     parts = urlsplit(url)
     if parts.scheme != "https" or not is_http_url(url):
         raise ValueError("url must be an absolute https URL with a host and no credentials")
-    # `is_http_url` only sees a username: `https://:p@host/` and `https://@host/` have none.
-    # A backslash is a slash for browsers but a different URL for `normalize_url`, and a
-    # control character cannot be part of a link.
-    if "@" in parts.netloc or "\\" in url or not url.isprintable():
-        raise ValueError("url has credentials, a backslash or a control character")
+    # A backslash is a slash for browsers but a different URL for `normalize_url`. Rejects C0/C1
+    # controls, bidi embedding/override/isolate characters and line/paragraph separators;
+    # other characters (emoji, NBSP) are kept as written.
+    if "\\" in url or any(_is_control(ch) for ch in url):
+        raise ValueError("url has a backslash or a control character")
     try:
         _HTTP_URL.validate_python(url)  # the host and the port, checked as a browser would
     except ValidationError:

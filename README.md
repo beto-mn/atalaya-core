@@ -253,7 +253,7 @@ Body `{"state": "unreviewed" | "idea" | "discarded", "note": "<text>" | null}`. 
 
 ### `POST /api/radar/items`
 
-Captures a link by hand. Body `{"url": "<https URL>", "platform": "instagram" | "tiktok" | "linkedin" | "x" | "creative_center", "note": "<text>"}`; `note` is optional. The URL must be absolute `https`, with a host and no credentials. Answers `201` with the item (`origin = manual`, `source_id = manual`). A URL that normalizes to a stored one, from a manual or an automatic capture, is a `409` with `{"error_code": "duplicate", "existing_id": "<id>"}`. Anything invalid is a `422`. Nothing is downloaded from the URL.
+Captures a link by hand. Body `{"url": "<https URL>", "platform": "instagram" | "tiktok" | "linkedin" | "x" | "creative_center", "note": "<text>"}`; `note` is optional. The URL must be absolute `https`, with a host and no credentials, up to 2083 bytes in UTF-8 (fewer characters when it has non-ASCII ones), and without backslashes or control characters. Answers `201` with the item (`origin = manual`, `source_id = manual`). A URL that normalizes to a stored one, from a manual or an automatic capture, is a `409` with `{"error_code": "duplicate", "existing_id": "<id>"}`. Anything invalid is a `422`. Nothing is downloaded from the URL.
 
 ### `GET /api/radar/sources`
 
