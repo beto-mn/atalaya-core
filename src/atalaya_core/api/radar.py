@@ -1,0 +1,279 @@
+import logging
+import unicodedata
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Annotated, Any, Literal, Self
+from urllib.parse import urlsplit
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    HttpUrl,
+    StringConstraints,
+    TypeAdapter,
+    ValidationError,
+    model_validator,
+)
+
+from atalaya_core.db import SessionDep
+from atalaya_core.radar.items import (
+    DuplicateItemError,
+    InvalidCursorError,
+    ItemChanges,
+    ItemFilters,
+    ItemFormat,
+    ItemState,
+    ManualPlatform,
+    Platform,
+    Sort,
+    create_manual,
+    list_items,
+    update_item,
+)
+from atalaya_core.radar.models import CapturedItem
+from atalaya_core.radar.source_status import LastStatus, last_capture
+from atalaya_core.radar.sources import (
+    Market,
+    SourceKind,
+    SourcePlatform,
+    SourcesError,
+    load_sources,
+)
+from atalaya_core.radar.urls import is_http_url, normalize_url
+
+NOTE_MAX_LENGTH = 2000
+DUPLICATE = "duplicate"
+
+logger = logging.getLogger(__name__)
+
+router = APIRouter(prefix="/api/radar", tags=["radar"])
+
+# Only validates: the URL is stored as the owner sent it.
+_HTTP_URL = TypeAdapter(HttpUrl)
+
+
+class ErrorResponse(BaseModel):
+    error_code: str
+
+
+class DuplicateError(BaseModel):
+    error_code: Literal["duplicate"]
+    existing_id: str
+
+
+class SourcesUnavailable(BaseModel):
+    error_code: Literal["sources_missing", "sources_invalid"]
+
+
+class Metrics(BaseModel):
+    views: int | None
+    likes: int | None
+    comments: int | None
+    read_at: datetime | None
+
+
+class RadarItem(BaseModel):
+    id: str
+    source_id: str
+    platform: Platform
+    market: Market | None
+    account: str | None
+    url: str
+    title: str | None
+    excerpt: str | None
+    format: ItemFormat | None
+    approx_traffic: str | None
+    duration_s: int | None
+    language: str | None
+    published_at: datetime | None
+    captured_at: datetime
+    metrics: Metrics
+    outlier_ratio: float | None
+    origin: Literal["auto", "manual"]
+    note: str | None
+    state: ItemState
+
+
+class RadarItemPage(BaseModel):
+    items: list[RadarItem]
+    next_cursor: str | None
+    total: int
+
+
+class RadarSource(BaseModel):
+    id: str
+    name: str
+    kind: SourceKind
+    market: Market | None
+    platform: SourcePlatform | None
+    account: str | None
+    last_run_at: datetime | None
+    last_status: LastStatus
+    error_code: str | None
+
+
+class ItemsQuery(ItemFilters):
+    """The query string of `GET /api/radar/items`."""
+
+    sort: Sort = "recent"
+    cursor: str | None = None
+
+
+def _not_nullable(schema: dict[str, Any]) -> None:
+    """Show `state` as the closed list: it may be left out but `null` is rejected."""
+    schema.update(next(branch for branch in schema.pop("anyOf") if branch.get("type") != "null"))
+
+
+class RadarItemUpdate(BaseModel):
+    """`state`, `note` or both. An empty or `null` note erases it."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    state: ItemState | None = Field(default=None, json_schema_extra=_not_nullable)
+    note: Annotated[str | None, Field(max_length=NOTE_MAX_LENGTH)] = None
+
+    @model_validator(mode="after")
+    def _check_what_changes(self) -> Self:
+        if not self.model_fields_set:
+            raise ValueError("state or note is required")
+        if "state" in self.model_fields_set and self.state is None:
+            raise ValueError("state cannot be null")
+        return self
+
+    def changes(self) -> ItemChanges:
+        changes: ItemChanges = {}
+        if self.state is not None:
+            changes["state"] = self.state
+        if "note" in self.model_fields_set:
+            changes["note"] = self.note or None
+        return changes
+
+
+_HIDDEN_CONTROLS = frozenset(
+    chr(code) for code in (*range(0x202A, 0x202F), *range(0x2066, 0x206A), 0x2028, 0x2029)
+)
+
+
+def _is_control(char: str) -> bool:
+    return unicodedata.category(char) == "Cc" or char in _HIDDEN_CONTROLS
+
+
+def _check_manual_url(url: str) -> str:
+    parts = urlsplit(url)
+    if parts.scheme != "https" or not is_http_url(url):
+        raise ValueError("url must be an absolute https URL with a host and no credentials")
+    # A backslash is a slash for browsers but a different URL for `normalize_url`. Rejects C0/C1
+    # controls, bidi embedding/override/isolate characters and line/paragraph separators;
+    # other characters (emoji, NBSP) are kept as written.
+    if "\\" in url or any(_is_control(ch) for ch in url):
+        raise ValueError("url has a backslash or a control character")
+    try:
+        _HTTP_URL.validate_python(url)  # the host and the port, checked as a browser would
+    except ValidationError:
+        raise ValueError("url is not valid") from None
+    normalize_url(url)  # also raises ValueError, which becomes a 422
+    return url
+
+
+class ManualCapture(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    url: Annotated[str, StringConstraints(strip_whitespace=True), AfterValidator(_check_manual_url)]
+    platform: ManualPlatform
+    note: Annotated[str | None, Field(max_length=NOTE_MAX_LENGTH)] = None
+
+
+ERRORS: dict[int | str, dict[str, object]] = {422: {"model": ErrorResponse}}
+ITEM_ERRORS: dict[int | str, dict[str, object]] = {404: {"model": ErrorResponse}, **ERRORS}
+
+
+def _to_radar_item(item: CapturedItem) -> RadarItem:
+    # `RadarItem` lists every field that leaves the API: the rest of the row, such as
+    # `url_normalized`, stays inside. The CHECK constraints of the table keep the closed
+    # lists valid.
+    metrics = Metrics(
+        views=item.views, likes=item.likes, comments=item.comments, read_at=item.metrics_read_at
+    )
+    return RadarItem.model_validate({**item.model_dump(), "metrics": metrics})
+
+
+def _sources_path(request: Request) -> Path | None:
+    path: Path | None = request.app.state.radar_sources_path
+    return path
+
+
+@router.get("/items", response_model=RadarItemPage, responses=ERRORS)
+def get_items(query: Annotated[ItemsQuery, Query()], session: SessionDep) -> RadarItemPage:
+    try:
+        page = list_items(session, query, query.sort, query.cursor)
+    except InvalidCursorError:
+        raise RequestValidationError([]) from None
+    return RadarItemPage(
+        items=[_to_radar_item(item) for item in page.items],
+        next_cursor=page.next_cursor,
+        total=page.total,
+    )
+
+
+@router.patch("/items/{item_id}", response_model=RadarItem, responses=ITEM_ERRORS)
+def patch_item(item_id: str, update: RadarItemUpdate, session: SessionDep) -> RadarItem:
+    item = update_item(session, item_id, update.changes(), datetime.now(UTC))
+    if item is None:
+        raise HTTPException(status_code=404)
+    return _to_radar_item(item)
+
+
+@router.post(
+    "/items",
+    status_code=201,
+    response_model=RadarItem,
+    responses={409: {"model": DuplicateError}, **ERRORS},
+)
+def post_item(capture: ManualCapture, session: SessionDep) -> RadarItem | JSONResponse:
+    try:
+        item = create_manual(
+            session, capture.url, capture.platform, capture.note or None, datetime.now(UTC)
+        )
+    except DuplicateItemError as duplicate:
+        return JSONResponse(
+            {"error_code": DUPLICATE, "existing_id": duplicate.existing_id}, status_code=409
+        )
+    return _to_radar_item(item)
+
+
+@router.get(
+    "/sources",
+    response_model=list[RadarSource],
+    responses={503: {"model": SourcesUnavailable}},
+)
+def get_sources(
+    session: SessionDep, sources_path: Annotated[Path | None, Depends(_sources_path)]
+) -> list[RadarSource] | JSONResponse:
+    try:
+        sources = load_sources(sources_path)
+    except SourcesError as error:
+        # BR-SEC-006: log only the code, never the path or the content of the file.
+        logger.error("radar_sources_failed error_code=%s", error.error_code)
+        return JSONResponse({"error_code": error.error_code}, status_code=503)
+    radar_sources = []
+    for source in sources:
+        capture = last_capture(session, source)
+        radar_sources.append(
+            RadarSource(
+                id=source.id,
+                name=source.name,
+                kind=source.kind,
+                market=source.market,
+                platform=source.platform,
+                account=source.account,
+                last_run_at=capture.last_run_at,
+                last_status=capture.last_status,
+                error_code=capture.error_code,
+            )
+        )
+    return radar_sources

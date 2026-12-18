@@ -73,7 +73,7 @@ Each list is closed: a value outside it is rejected. Extending a list is a code 
 
 A place the radar reads from. **Comes from Atalaya's configuration outside the repo, not from the database** (like `Vault`). Adding or removing a source needs no code. The real list of sources never lives in this repo.
 
-`GET /api/radar/sources` exposes `id`, `name`, `kind` and `market`, plus the three derived fields below. The other attributes are internal.
+`GET /api/radar/sources` exposes `id`, `name`, `kind`, `market`, `platform` and `account`, plus the three derived fields below. The other attributes are internal.
 
 | Attribute | Type | Notes |
 |---|---|---|
@@ -81,8 +81,8 @@ A place the radar reads from. **Comes from Atalaya's configuration outside the r
 | `name` | text | Display name. Exposed by the API |
 | `kind` | `rss` \| `youtube` \| `trends` \| `manual` | Which collector reads it. Exposed by the API |
 | `market` | `us` \| `cn` \| `mx` or null | Null for the `manual` source: its items carry no market (BR-RAD-007). Exposed by the API |
-| `platform` | `web` (for `rss`) \| `youtube` \| `google_trends` or null | Null for the `manual` source: the owner picks the platform of each item. Internal |
-| `account` | text or null | The account the source follows (for example, a channel handle). Null for trends and for `manual`. Internal |
+| `platform` | `web` (for `rss`) \| `youtube` \| `google_trends` or null | Null for the `manual` source: the owner picks the platform of each item. Exposed by the API |
+| `account` | text or null | The account the source follows (for example, a channel handle). Null for trends and for `manual`. Exposed by the API, so the dashboard can offer a filter by account |
 | `url` | text or null | Feed or channel URL. Null for `manual`. Internal |
 | `schedule` | period | How often its capture job runs, for example `daily`. Null for `manual`. Internal |
 | `retention_days` | integer or null | How long its original data may be kept. `30` for `youtube`; null (no limit) for `rss`, `trends` and `manual`, unless a source's terms ask for a limit. Internal |
@@ -121,7 +121,7 @@ One post, video, article or trend stored by the radar. **Durable table**: its da
 | `metrics` | object | `{views, likes, comments, read_at}`; each value integer or null; `read_at` is when they were read. Public metrics only |
 | `outlier_ratio` | number or null | "What hit" ([`calculations.md`](calculations.md#outlier_ratio--what-hit)); null when there is no data |
 | `origin` | `auto` \| `manual` | |
-| `note` | text or null | The owner's note (manual captures) |
+| `note` | text or null | The owner's note, on any item: a manual capture can carry one from the start, and the owner can add, edit or erase it on any item with `PATCH` (up to 2000 characters). Never erased by retention |
 | `state` | `unreviewed` \| `idea` \| `discarded` | The owner's decision (BR-RAD-006). Starts as `unreviewed` |
 | `state_changed_at` | datetime or null | Last change of `state`. Not exposed by the API |
 | `expires_at` | datetime or null | `metrics.read_at` (or `captured_at` when there are no metrics) + the source's `retention_days`. Renewed by every re-capture or refresh; null when the source has no limit or after its source fields are erased (BR-RAD-003). Not exposed by the API |
@@ -222,6 +222,8 @@ stateDiagram-v2
 ```
 
 There is no final state: every change is reversible (BR-RAD-006).
+
+The radar API that exposes these entities (`GET /api/radar/items`, `PATCH` and `POST /api/radar/items`, `GET /api/radar/sources`) is described in the [README](../../README.md#radar-api).
 
 ### Write states
 

@@ -23,6 +23,10 @@ uv run uvicorn atalaya_core.main:create_app --factory
 | Endpoint | Description |
 |---|---|
 | `GET /api/health` | `200 {"status": "ok", "version": "<package version>", "database": "ok" \| "unavailable"}`. Always `200`; `database` reports whether the database answers a query. |
+| `GET /api/radar/items` | A page of radar items. See [Radar API](#radar-api). |
+| `PATCH /api/radar/items/{id}` | Change the state or the note of an item. See [Radar API](#radar-api). |
+| `POST /api/radar/items` | Capture a link by hand. See [Radar API](#radar-api). |
+| `GET /api/radar/sources` | The sources of the radar and how their last capture went. See [Radar API](#radar-api). |
 | `GET /api/openapi.json` | OpenAPI schema. The Swagger UI and ReDoc pages are disabled: they load assets from an external CDN. |
 
 Every error response is `{"error_code": "<code>"}` (for example `not_found`, `method_not_allowed`, `validation_error`, `internal_error`, `network_not_allowed`, `host_not_allowed`, `origin_not_allowed`). Responses and logs never include paths, messages or tracebacks.
@@ -238,6 +242,39 @@ Four columns of `captured_item` hold the result: `performance_score`, `priority_
 - **Daily job.** The `priority` job covers every source and runs once a day, because freshness changes with time alone. It recomputes every item with the same `now`, committing every 200 items, so a capture waits for one chunk at most, and running the database work in a worker thread, off the event loop. It creates no items, so its runs have `items_new = 0`. Until a judgment is stored every item is `pending_judgment`: the app registers the job with `NoJudgment`, a lookup that has no relevance for any item.
 - **One item.** `recompute_priority(session, item_id, now, settings, relevance)` in `atalaya_core.radar.recompute` computes one item and sets its four columns. It does **not** commit: the caller does, inside its own transaction. `relevance` is a `RelevanceLookup`, a callable from an item id to a number from 0 to 1 or `None`. It raises `ItemNotFoundError` for an id that does not exist and `InvalidRelevanceError` for a relevance outside 0 to 1, and in both cases changes nothing.
 - **Today.** Only the daily job calls `recompute_priority`: a change in an item's metrics or judgment shows in its score at the next daily run.
+
+## Radar API
+
+The schemas of every request and response are in the OpenAPI (`/api/openapi.json`). Writes (`PATCH`, `POST`) need an allowed `Origin`, like every write (see [Request checks](#request-checks)). Every error is `{"error_code": "<code>"}`.
+
+### `GET /api/radar/items`
+
+Answers `{"items": [...], "next_cursor": "<opaque>" | null, "total": <number>}`. Each item has `id`, `source_id`, `platform`, `market`, `account`, `url`, `title`, `excerpt`, `format`, `approx_traffic`, `duration_s`, `language`, `published_at`, `captured_at`, `metrics` (`views`, `likes`, `comments`, `read_at`), `outlier_ratio`, `origin`, `note` and `state`.
+
+| Query parameter | Value |
+|---|---|
+| `market`, `platform`, `account`, `format`, `state` | Keep the items with exactly that value. The closed lists are in the [domain model](docs/domain/domain-model.md#closed-lists); a value outside them is a `422` |
+| `since` | ISO 8601 date and time **with a timezone** (for example `2026-12-01T00:00:00Z`; write `+` as `%2B` in a URL). Keeps the items whose date is at or after it. A value without a timezone is a `422` |
+| `hits_only` | `true` keeps the items with `outlier_ratio` at or above `3.0` ([`calculations.md`](docs/domain/calculations.md#outlier_ratio--what-hit)); items without a ratio are left out |
+| `sort` | `recent` (default) or `hits` |
+| `cursor` | The `next_cursor` of the previous page |
+
+- **Date of an item.** Its `published_at`, or its `captured_at` when the source gives none. `since` and `sort=recent` use it.
+- **Order.** `recent`: date of the item, newest first. `hits`: `outlier_ratio`, highest first, with the items that have none at the end. Ties are broken by date and then by `id`, so the order is stable.
+- **Pages.** A page has 50 items; there is no `limit`. `next_cursor` is `null` on the last page. The cursor is opaque and only valid with the `sort` it came from. A corrupt cursor, or one used with another `sort`, is a `422`. The cursor marks a position, not a page number, so items added between two pages do not repeat or skip items.
+- **`total`.** How many items meet the filters, without counting the cursor: the same number on every page.
+
+### `PATCH /api/radar/items/{id}`
+
+Body `{"state": "unreviewed" | "idea" | "discarded", "note": "<text>" | null}`. At least one of the two is required; an empty body, `"state": null` or an unknown field is a `422`. A missing field changes nothing. `note` has up to 2000 characters and works on any item, not only manual captures; `null` or an empty text erases it. Answers the updated item. An unknown `id` is a `404` with `error_code` `not_found`.
+
+### `POST /api/radar/items`
+
+Captures a link by hand. Body `{"url": "<https URL>", "platform": "instagram" | "tiktok" | "linkedin" | "x" | "creative_center", "note": "<text>"}`; `note` is optional. The URL must be absolute `https`, with a host and no credentials, up to 2083 bytes in UTF-8 (fewer characters when it has non-ASCII ones), and without backslashes or control characters. Answers `201` with the item (`origin = manual`, `source_id = manual`). A URL that normalizes to a stored one, from a manual or an automatic capture, is a `409` with `{"error_code": "duplicate", "existing_id": "<id>"}`. Anything invalid is a `422`. Nothing is downloaded from the URL.
+
+### `GET /api/radar/sources`
+
+Answers a list of `{id, name, kind, market, platform, account, last_run_at, last_status, error_code}`, in the order of the sources file, starting with the `manual` source. The last three come from the latest finished capture of the source (see [RSS and Trends capture](#rss-and-trends-capture)); `last_status` is `never` when it has none. If the sources file is missing or invalid, it answers `503` with `error_code` `sources_missing` or `sources_invalid`; the items keep working.
 
 ## Quality gates
 
