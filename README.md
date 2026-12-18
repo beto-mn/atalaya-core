@@ -47,6 +47,7 @@ uv run --env-file .env uvicorn atalaya_core.main:create_app --factory
 | `ATALAYA_ALLOWED_HOSTS` | JSON array of `Host` values, with the port | `["localhost:9000", "127.0.0.1:9000"]` |
 | `ATALAYA_ALLOWED_ORIGINS` | JSON array of `Origin` values | `["http://localhost:9000", "http://127.0.0.1:9000"]` |
 | `ATALAYA_TRUSTED_PROXIES` | JSON array of proxy addresses or networks | `[]` |
+| `ATALAYA_RADAR_SOURCES_PATH` | Path of the radar sources file (see [Radar](#radar)) | unset: no capture jobs |
 
 List variables are JSON arrays (`ATALAYA_ALLOWED_HOSTS='["atalaya.example:9000"]'`). A value that is not valid JSON, or a network that does not parse, stops the app at startup. An empty list (`[]`) is valid and allows nothing.
 
@@ -125,6 +126,8 @@ Jobs run on a scheduler inside the `api` process: it starts and stops with the a
 
 A job is a `Job` (`kind`, `source_id`, `period` and an async `run` function that returns a `JobResult`). Add it to `registered_jobs` in `src/atalaya_core/jobs/registry.py`, which is the only place to touch; the scheduler does not change.
 
+The registry already adds the capture jobs of the radar (`rss_jobs`, one per source of the [sources file](#radar)).
+
 ```python
 from datetime import timedelta
 
@@ -161,6 +164,63 @@ Each run is a `job_run` row with `status` `running`, `ok` or `error`, plus `star
 | `interrupted` | The app stopped while the job ran, or the run was still `running` when the app started again. |
 
 Logs carry only job names, source ids, run ids and codes (`job_started`, `job_finished`, `job_skipped`, `job_interrupted`). They never include the message or the traceback of an exception. If the scheduler cannot read or write `job_run`, it logs `scheduler_error` and tries again on its next check.
+
+## Radar
+
+The radar captures what its sources publish and stores each item as is, without AI. A **source** is a place the radar reads from. The list of sources is configuration, not code, and it lives in a JSON file **outside the repo**: set `ATALAYA_RADAR_SOURCES_PATH` to its path. [`config/radar-sources.example.json`](config/radar-sources.example.json) is an example with invented sources; copy it and edit the copy.
+
+```json
+{
+  "sources": [
+    {
+      "id": "src_example_blog",
+      "name": "Example Blog",
+      "kind": "rss",
+      "market": "us",
+      "platform": "web",
+      "account": "example-blog",
+      "url": "https://blog.example.com/feed.xml",
+      "schedule": "daily",
+      "retention_days": null
+    }
+  ]
+}
+```
+
+| Field | Value |
+|---|---|
+| `id` | Stable identifier: lowercase letters, digits and `_`, up to 64 characters. Unique. `manual` is reserved for the fixed source of manual captures, which the app adds itself |
+| `name` | Display name |
+| `kind` | `rss` (RSS and Atom feeds), `trends` (a Google Trends "Trending now" feed) or `youtube` |
+| `market` | `us`, `cn` or `mx` |
+| `platform` | `web` for `rss`, `google_trends` for `trends`, `youtube` for `youtube` |
+| `account` | The account the source follows, or `null`. Always `null` for `trends` |
+| `url` | Absolute `http` or `https` URL of the feed, without credentials |
+| `schedule` | `daily` |
+| `retention_days` | How long the original data may be kept, or `null` for no limit |
+
+Every field is required except `account` and `retention_days`, which may be omitted and then default to `null`. An unknown field is an error. If the file is missing or invalid, the app still starts: it registers no capture jobs and logs `radar_sources_failed error_code=sources_missing` or `sources_invalid` (a warning when the variable is not set, an error when it is set but the file cannot be read or is not valid). The log never includes the path or the content.
+
+### RSS and Trends capture
+
+![Radar data model](docs/diagrams/radar.svg)
+
+Each `rss` and `trends` source has its own daily capture job (see [Scheduled jobs](#scheduled-jobs)), so a source that fails does not stop the others. A run downloads the feed, maps each entry to a `captured_item` row and stores the ones whose normalized URL is new. An item that already exists only gets its source fields refreshed (title, excerpt, format, traffic, duration, language, date); its `note` and `state` are never touched. Running a capture twice leaves the same rows.
+
+- **Download.** One `GET` per run with the generic user agent `Atalaya-feed-reader/0.1`, no cookies, no credentials, no redirects, a 20 second limit for the whole download and a limit of 5 MiB for the response. The feed is parsed from the downloaded bytes only.
+- **Content is data.** Titles and excerpts are stored as text and never interpreted. The excerpt is plain text, up to 500 characters. An entry whose link is not an `http` or `https` URL is skipped.
+- **Trends.** A Trends item has `format = trend`, the search term as title and the approximate traffic (for example `500+`) in `approx_traffic`. The feed repeats one link for every term, so the item URL is `https://trends.google.com/trends/explore?q=<term>&geo=<country>`, with the country taken from the `market` of the source. Pictures and news items are not stored.
+- **Podcasts.** An entry with an audio enclosure has `format = podcast` and its `duration_s`.
+
+| `error_code` of the run | Meaning |
+|---|---|
+| `fetch_timeout` | The download took longer than 20 seconds |
+| `fetch_error` | The connection failed |
+| `http_status` | The server did not answer with a success status (a redirect counts) |
+| `response_too_large` | The response is over 5 MiB |
+| `parse_error` | The response is not a feed, or some entries could not be read (the others are stored) |
+
+The state of a source (`ok`, `error` with its code, or `never` when it has no finished run) is the latest finished `job_run` of its capture job.
 
 ## Quality gates
 

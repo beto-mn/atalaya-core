@@ -24,3 +24,5 @@ class Settings(BaseSettings):
     allowed_hosts: list[str] = ["localhost:9000", "127.0.0.1:9000"]
     allowed_origins: list[str] = ["http://localhost:9000", "http://127.0.0.1:9000"]
     trusted_proxies: list[IPvAnyNetwork] = []
+    # Radar sources: a JSON file kept outside the repo. Unset means no capture jobs.
+    radar_sources_path: Path | None = None

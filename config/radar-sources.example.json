@@ -1,0 +1,59 @@
+{
+  "sources": [
+    {
+      "id": "src_example_blog",
+      "name": "Example Blog",
+      "kind": "rss",
+      "market": "us",
+      "platform": "web",
+      "account": "example-blog",
+      "url": "https://blog.example.com/feed.xml",
+      "schedule": "daily",
+      "retention_days": null
+    },
+    {
+      "id": "src_example_newsletter",
+      "name": "Example Newsletter",
+      "kind": "rss",
+      "market": "mx",
+      "platform": "web",
+      "account": "example-newsletter",
+      "url": "https://newsletter.example.org/atom.xml",
+      "schedule": "daily",
+      "retention_days": null
+    },
+    {
+      "id": "src_example_podcast",
+      "name": "Example Podcast",
+      "kind": "rss",
+      "market": "us",
+      "platform": "web",
+      "account": "example-podcast",
+      "url": "https://podcast.example.net/rss",
+      "schedule": "daily",
+      "retention_days": null
+    },
+    {
+      "id": "src_trends_us",
+      "name": "Trending now (US)",
+      "kind": "trends",
+      "market": "us",
+      "platform": "google_trends",
+      "account": null,
+      "url": "https://trends.example.com/trending/rss?geo=US",
+      "schedule": "daily",
+      "retention_days": null
+    },
+    {
+      "id": "src_trends_mx",
+      "name": "Trending now (MX)",
+      "kind": "trends",
+      "market": "mx",
+      "platform": "google_trends",
+      "account": null,
+      "url": "https://trends.example.com/trending/rss?geo=MX",
+      "schedule": "daily",
+      "retention_days": null
+    }
+  ]
+}

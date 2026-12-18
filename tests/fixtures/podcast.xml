@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd">
+  <channel>
+    <title>Example Podcast</title>
+    <link>https://podcast.example.net/</link>
+    <language>en</language>
+    <item>
+      <title>Episode one</title>
+      <link>https://podcast.example.net/episodes/1</link>
+      <description>An invented episode.</description>
+      <pubDate>Fri, 11 Dec 2026 08:00:00 +0000</pubDate>
+      <enclosure url="https://podcast.example.net/audio/1.mp3" type="audio/mpeg" length="123456"/>
+      <itunes:duration>01:02:03</itunes:duration>
+    </item>
+    <item>
+      <title>Episode two</title>
+      <link>https://podcast.example.net/episodes/2</link>
+      <description>Another invented episode.</description>
+      <pubDate>Thu, 10 Dec 2026 08:00:00 +0000</pubDate>
+      <enclosure url="https://podcast.example.net/audio/2.mp3" type="audio/mpeg" length="123456"/>
+      <itunes:duration>1500</itunes:duration>
+    </item>
+    <item>
+      <title>Episode three</title>
+      <link>https://podcast.example.net/episodes/3</link>
+      <description>No usable duration.</description>
+      <pubDate>Wed, 09 Dec 2026 08:00:00 +0000</pubDate>
+      <enclosure url="https://podcast.example.net/audio/3.mp3" type="audio/mpeg" length="123456"/>
+      <itunes:duration>soon</itunes:duration>
+    </item>
+  </channel>
+</rss>
