@@ -1,5 +1,6 @@
 import asyncio
 import itertools
+import threading
 import time
 from datetime import UTC, datetime, timedelta
 
@@ -545,6 +546,28 @@ def test_an_item_deleted_while_the_job_runs_does_not_stop_it(
         ).one()
         assert session.get(CapturedItem, deleted[0]) is None
     assert recomputed == total - 1
+
+
+def test_the_priority_job_does_its_database_work_off_the_event_loop(
+    engine: Engine, settings: Settings
+) -> None:
+    total = CHUNK_SIZE + 50
+    store(engine, *(make_item(published_at=NOW - timedelta(days=n)) for n in range(total)))
+    lookup_threads: set[int] = set()
+
+    def lookup(item_id: str) -> float | None:
+        # Called inside the recompute of an item, so it runs where the database work runs.
+        lookup_threads.add(threading.get_ident())
+        return None
+
+    async def scenario() -> int:
+        await job_of(engine, settings, NOW, relevance=lookup).run()
+        return threading.get_ident()
+
+    loop_thread = asyncio.run(scenario())
+
+    assert lookup_threads
+    assert loop_thread not in lookup_threads
 
 
 def finished_runs(engine: Engine) -> list[JobRun]:

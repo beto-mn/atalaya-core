@@ -159,25 +159,41 @@ def recompute_priority(
     session.add(item)
 
 
+def _item_ids(engine: Engine) -> list[str]:
+    with Session(engine) as session:
+        return list(session.exec(select(CapturedItem.id)).all())
+
+
+def _recompute_chunk(
+    engine: Engine,
+    item_ids: list[str],
+    now: datetime,
+    settings: Settings,
+    relevance: RelevanceLookup,
+) -> None:
+    with Session(engine) as session:
+        for item_id in item_ids:
+            try:
+                recompute_priority(session, item_id, now, settings, relevance)
+            except ItemNotFoundError:
+                # Deleted since the ids were read: there is nothing left to recompute.
+                continue
+        session.commit()
+
+
 async def recompute_all(
     engine: Engine, settings: Settings, relevance: RelevanceLookup, now: datetime
 ) -> None:
     """Recompute every item with the same `now`, committing every `CHUNK_SIZE` items.
 
-    It yields to the event loop between chunks, so the app keeps serving while it runs.
+    The database work (reading the ids and recomputing each chunk) runs in a worker thread,
+    one chunk at a time, so it never blocks the event loop. `relevance` is called from that
+    thread.
     """
-    with Session(engine) as session:
-        item_ids = list(session.exec(select(CapturedItem.id)).all())
+    item_ids = await asyncio.to_thread(_item_ids, engine)
     for start in range(0, len(item_ids), CHUNK_SIZE):
-        with Session(engine) as session:
-            for item_id in item_ids[start : start + CHUNK_SIZE]:
-                try:
-                    recompute_priority(session, item_id, now, settings, relevance)
-                except ItemNotFoundError:
-                    # Deleted since the ids were read: there is nothing left to recompute.
-                    continue
-            session.commit()
-        await asyncio.sleep(0)
+        chunk = item_ids[start : start + CHUNK_SIZE]
+        await asyncio.to_thread(_recompute_chunk, engine, chunk, now, settings, relevance)
 
 
 def priority_jobs(
