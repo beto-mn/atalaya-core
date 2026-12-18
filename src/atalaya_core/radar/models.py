@@ -3,6 +3,8 @@ from datetime import datetime
 
 from sqlmodel import Field, SQLModel
 
+from atalaya_core.radar.priority import PriorityStatus
+
 
 class CapturedItem(SQLModel, table=True):
     """One post, video, article or trend stored by the radar. The CHECK constraints, the
@@ -41,3 +43,8 @@ class CapturedItem(SQLModel, table=True):
     state: str = "unreviewed"
     state_changed_at: datetime | None = None
     expires_at: datetime | None = None
+    # The priority score (docs/domain/calculations.md), stored as the dashboard shows it.
+    performance_score: float | None = None
+    priority_score: float | None = None
+    priority_status: str = PriorityStatus.PENDING_JUDGMENT
+    priority_computed_at: datetime | None = None
