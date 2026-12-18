@@ -52,6 +52,13 @@ uv run --env-file .env uvicorn atalaya_core.main:create_app --factory
 | `ATALAYA_ALLOWED_ORIGINS` | JSON array of `Origin` values | `["http://localhost:9000", "http://127.0.0.1:9000"]` |
 | `ATALAYA_TRUSTED_PROXIES` | JSON array of proxy addresses or networks | `[]` |
 | `ATALAYA_RADAR_SOURCES_PATH` | Path of the radar sources file (see [Radar](#radar)) | unset: no capture jobs |
+| `ATALAYA_PRIORITY_WEIGHTS` | JSON object with `hit`, `interaction` and `consistency`, each finite and from 0, adding up to 1 (see [Priority score](#priority-score)) | `{"hit": 0.6, "interaction": 0.25, "consistency": 0.15}` |
+| `ATALAYA_PRIORITY_HIT_CAP` | Finite number greater than 1 | `10` |
+| `ATALAYA_PRIORITY_INTERACTION_CAP` | Finite number greater than 1 | `3` |
+| `ATALAYA_PRIORITY_HALF_LIFE_DAYS` | Finite number greater than 0 | `7` |
+| `ATALAYA_PRIORITY_BASELINE_SIZE` | Integer, 1 or more, and not below the minimum | `20` |
+| `ATALAYA_PRIORITY_MIN_BASELINE` | Integer, 1 or more, and not above the baseline size | `5` |
+| `ATALAYA_PRIORITY_HIT_THRESHOLD` | Finite number greater than 0 | `3` |
 
 List variables are JSON arrays (`ATALAYA_ALLOWED_HOSTS='["atalaya.example:9000"]'`). A value that is not valid JSON, or a network that does not parse, stops the app at startup. An empty list (`[]`) is valid and allows nothing.
 
@@ -130,7 +137,7 @@ Jobs run on a scheduler inside the `api` process: it starts and stops with the a
 
 A job is a `Job` (`kind`, `source_id`, `period` and an async `run` function that returns a `JobResult`). Add it to `registered_jobs` in `src/atalaya_core/jobs/registry.py`, which is the only place to touch; the scheduler does not change.
 
-The registry already adds the capture jobs of the radar (`rss_jobs`, one per source of the [sources file](#radar)).
+The registry already adds the capture jobs of the radar (`rss_jobs`, one per source of the [sources file](#radar)) and the daily `priority` job (`priority_jobs`, see [Priority score](#priority-score)).
 
 ```python
 from datetime import timedelta
@@ -146,7 +153,7 @@ def registered_jobs(settings: Settings, engine: Engine) -> list[Job]:
     return [Job(JobKind.CAPTURE, "src_example", timedelta(days=1), capture_feed)]
 ```
 
-- `kind` is `capture` or `retention`. `source_id` names the source a capture covers, and is `None` for a job that covers every source. There is one job per `(kind, source_id)`: a duplicate stops the app from starting.
+- `kind` is `capture`, `retention` or `priority`. `source_id` names the source a capture covers, and is `None` for a job that covers every source. There is one job per `(kind, source_id)`: a duplicate stops the app from starting.
 - `run` reports expected failures by raising `JobError("<code>")` or by returning `JobResult(items_new=n, error_code="<code>")`, which keeps the items it stored. Codes are short and fixed, such as `fetch_timeout`. Never put a message with content in them.
 
 ### When a job runs
@@ -225,6 +232,16 @@ Each `rss` and `trends` source has its own daily capture job (see [Scheduled job
 | `parse_error` | The response is not a feed, or some entries could not be read (the others are stored) |
 
 The state of a source (`ok`, `error` with its code, or `never` when it has no finished run) is the latest finished `job_run` of its capture job.
+
+### Priority score
+
+Each item has a priority score to order the radar by what is most worth doing now. Code computes it from the item's statistics (what hit, interaction, the account's consistency) and its freshness, plus a relevance judgment that is stored apart from the item. The formulas, defaults, rounding and an example are in [`docs/domain/calculations.md`](docs/domain/calculations.md). It is a heuristic, not a probability.
+
+Four columns of `captured_item` hold the result: `performance_score`, `priority_score`, `priority_status` (`ok`, `no_performance_data` or `pending_judgment`) and `priority_computed_at`. Items that were never computed are `pending_judgment` with no scores.
+
+- **Daily job.** The `priority` job covers every source and runs once a day, because freshness changes with time alone. It recomputes every item with the same `now`, committing every 200 items, so a capture waits for one chunk at most, and running the database work in a worker thread, off the event loop. It creates no items, so its runs have `items_new = 0`. Until a judgment is stored every item is `pending_judgment`: the app registers the job with `NoJudgment`, a lookup that has no relevance for any item.
+- **One item.** `recompute_priority(session, item_id, now, settings, relevance)` in `atalaya_core.radar.recompute` computes one item and sets its four columns. It does **not** commit: the caller does, inside its own transaction. `relevance` is a `RelevanceLookup`, a callable from an item id to a number from 0 to 1 or `None`. It raises `ItemNotFoundError` for an id that does not exist and `InvalidRelevanceError` for a relevance outside 0 to 1, and in both cases changes nothing.
+- **Today.** Only the daily job calls `recompute_priority`: a change in an item's metrics or judgment shows in its score at the next daily run.
 
 ## Radar API
 

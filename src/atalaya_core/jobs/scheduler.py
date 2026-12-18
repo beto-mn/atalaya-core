@@ -23,6 +23,7 @@ SCHEDULER_ERROR = "scheduler_error"
 class JobKind(StrEnum):
     CAPTURE = "capture"
     RETENTION = "retention"
+    PRIORITY = "priority"
 
 
 @dataclass(frozen=True)

@@ -207,17 +207,30 @@ def test_one_daily_capture_job_per_rss_and_trends_source(
     ]
 
 
-def test_the_registry_registers_the_capture_jobs_of_the_sources_file(
+def test_the_registry_registers_the_capture_jobs_of_the_sources_file_and_the_priority_job(
     settings: Settings, engine: Engine
 ) -> None:
     configured = settings.model_copy(update={"radar_sources_path": EXAMPLE_FILE})
 
     jobs = registered_jobs(configured, engine)
 
-    assert [job.source_id for job in jobs] == [
+    capture_jobs = [job for job in jobs if job.kind is JobKind.CAPTURE]
+    assert [job.source_id for job in capture_jobs] == [
         source.id for source in load_sources(EXAMPLE_FILE) if source is not MANUAL_SOURCE
     ]
-    assert {job.kind for job in jobs} == {JobKind.CAPTURE}
+    assert [job.key for job in jobs if job.kind is not JobKind.CAPTURE] == [
+        (JobKind.PRIORITY, None)
+    ]
+
+
+def test_the_registry_registers_the_priority_job_even_without_a_sources_file(
+    settings: Settings, engine: Engine
+) -> None:
+    assert settings.radar_sources_path is None
+
+    jobs = registered_jobs(settings, engine)
+
+    assert [job.key for job in jobs] == [(JobKind.PRIORITY, None)]
 
 
 @pytest.mark.parametrize(
