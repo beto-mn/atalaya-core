@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+import sqlite3
 import threading
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine
@@ -12,7 +13,8 @@ import httpx
 import pytest
 from conftest import DASHBOARD_URL, LOOPBACK_SOURCE
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine, func
+from sqlalchemy import Engine, event, func
+from sqlalchemy.exc import OperationalError
 from sqlmodel import Session, col, select
 
 from atalaya_core.config import Settings
@@ -34,6 +36,7 @@ from atalaya_core.radar.rss import (
     rss_jobs,
 )
 from atalaya_core.radar.sources import Source
+from atalaya_core.radar.store import store_items
 
 FIXTURES = Path(__file__).parent / "fixtures"
 NOW = datetime(2026, 12, 16, 9, 0, tzinfo=UTC)
@@ -179,6 +182,37 @@ def test_an_atom_feed_is_read_the_same_way(engine: Engine) -> None:
     assert item.excerpt == "Un resumen inventado."
 
 
+def test_a_date_that_cannot_be_stored_leaves_the_published_date_empty(engine: Engine) -> None:
+    # feedparser reads this as the year 10000 once the offset is applied, which `datetime` rejects.
+    body = b"""<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>Example Newsletter</title>
+  <id>https://newsletter.example.org/</id>
+  <updated>2026-12-10T12:00:00Z</updated>
+  <entry>
+    <title>Far future</title>
+    <id>https://newsletter.example.org/p/far-future</id>
+    <link rel="alternate" href="https://newsletter.example.org/p/far-future"/>
+    <published>9999-12-31T23:59:59-12:00</published>
+  </entry>
+  <entry>
+    <title>Regular date</title>
+    <id>https://newsletter.example.org/p/regular</id>
+    <link rel="alternate" href="https://newsletter.example.org/p/regular"/>
+    <published>2026-12-10T12:00:00Z</published>
+  </entry>
+</feed>"""
+    source = make_source(id="src_news", url="https://newsletter.example.org/atom.xml")
+
+    result = capture(source, engine, serving(body))
+
+    assert result == JobResult(items_new=2)
+    assert item_by_title(engine, "Far future").published_at is None
+    assert item_by_title(engine, "Regular date").published_at == datetime(
+        2026, 12, 10, 12, 0, tzinfo=UTC
+    )
+
+
 def test_an_entry_with_an_audio_enclosure_is_a_podcast_with_its_duration(engine: Engine) -> None:
     source = make_source(id="src_pod", url="https://podcast.example.net/rss")
 
@@ -201,6 +235,107 @@ def test_running_a_capture_twice_does_not_duplicate_anything(engine: Engine) -> 
     assert first.items_new == 2
     assert second == JobResult(items_new=0)
     assert [(item.id, item.url_normalized) for item in stored_items(engine)] == rows
+
+
+def test_a_writer_that_saves_a_url_of_the_batch_right_after_its_first_read_waits_for_the_commit(
+    engine: Engine,
+) -> None:
+    def captured(name: str, origin: str) -> CapturedItem:
+        url = f"https://blog.example.com/posts/{name}"
+        return CapturedItem(
+            source_id="src_example_blog",
+            platform="web",
+            url=url,
+            url_normalized=url,
+            title=name,
+            captured_at=NOW,
+            origin=origin,
+        )
+
+    rival_outcome: list[str] = []
+
+    def save_the_first_url_from_another_connection(
+        _connection: Any, _cursor: Any, statement: str, *_: Any
+    ) -> None:
+        # Runs right after the batch read that its first URL is new, before it writes anything.
+        if rival_outcome or not statement.startswith("SELECT"):
+            return
+        rival_outcome.append("saved")
+        with Session(engine) as rival:
+            rival.connection().exec_driver_sql("PRAGMA busy_timeout=50")
+            rival.add(captured("one", "manual"))
+            try:
+                rival.commit()
+            except OperationalError:
+                rival_outcome[0] = "waited"
+
+    batch = [captured("one", "auto"), captured("two", "auto"), captured("three", "auto")]
+    event.listen(engine, "after_cursor_execute", save_the_first_url_from_another_connection)
+
+    inserted = store_items(engine, batch)
+
+    assert inserted == 3
+    assert rival_outcome == ["waited"]
+    assert [(item.title, item.origin) for item in stored_items(engine)] == [
+        ("one", "auto"),
+        ("three", "auto"),
+        ("two", "auto"),
+    ]
+
+
+def test_waiting_for_the_write_lock_does_not_stop_the_event_loop(
+    engine: Engine, tmp_path: Path
+) -> None:
+    with engine.connect() as connection:
+        connection.exec_driver_sql("PRAGMA busy_timeout=1000")  # a bounded wait if it blocks
+    other_writer = sqlite3.connect(tmp_path / "engine.db", isolation_level=None)
+    other_writer.execute("BEGIN IMMEDIATE")
+
+    async def scenario() -> JobResult:
+        loop = asyncio.get_running_loop()
+        waiting_for_the_lock = asyncio.Event()
+
+        def note_the_wait(_connection: Any, _cursor: Any, statement: str, *_: Any) -> None:
+            if statement == "BEGIN IMMEDIATE":
+                loop.call_soon_threadsafe(waiting_for_the_lock.set)
+
+        event.listen(engine, "before_cursor_execute", note_the_wait)
+        transport = httpx.MockTransport(serving(fixture("rss.xml")))
+        async with httpx.AsyncClient(transport=transport) as client:
+            capture = asyncio.create_task(
+                capture_source(make_source(), engine, client, clock=lambda: NOW)
+            )
+            await waiting_for_the_lock.wait()
+            for _ in range(20):
+                await asyncio.sleep(0)  # the loop still serves other coroutines
+            assert not capture.done()
+            other_writer.execute("COMMIT")
+            return await capture
+
+    try:
+        result = run_scenario(scenario())
+    finally:
+        other_writer.close()
+
+    assert result == JobResult(items_new=2)
+    assert len(stored_items(engine)) == 2
+
+
+def test_several_captures_at_once_store_each_item_once(engine: Engine) -> None:
+    async def scenario() -> list[JobResult]:
+        transport = httpx.MockTransport(serving(fixture("rss.xml")))
+        async with httpx.AsyncClient(transport=transport) as client:
+            return await asyncio.gather(
+                *(
+                    capture_source(make_source(), engine, client, clock=lambda: NOW)
+                    for _ in range(6)
+                )
+            )
+
+    results = run_scenario(scenario())
+
+    assert sorted(result.items_new for result in results) == [0, 0, 0, 0, 0, 2]
+    assert len(stored_items(engine)) == 2
 
 
 def test_the_same_page_with_another_spelling_is_not_stored_twice(engine: Engine) -> None:
