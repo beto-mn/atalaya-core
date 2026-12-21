@@ -39,6 +39,11 @@ ITEM_KEYS = {
     "captured_at",
     "metrics",
     "outlier_ratio",
+    "priority_score",
+    "priority_status",
+    "priority_reason",
+    "relevance",
+    "pillar",
     "origin",
     "note",
     "state",
@@ -173,6 +178,11 @@ def test_an_item_carries_exactly_the_fields_of_the_contract(
         "captured_at": "2026-12-16T12:00:00Z",
         "metrics": {"views": 1200, "likes": 80, "comments": 9, "read_at": "2026-12-16T12:00:00Z"},
         "outlier_ratio": 4.5,
+        "priority_score": None,
+        "priority_status": "pending_judgment",
+        "priority_reason": None,
+        "relevance": None,
+        "pillar": None,
         "origin": "auto",
         "note": "keep",
         "state": "idea",
@@ -392,7 +402,7 @@ def test_hits_only_false_keeps_every_item(api: TestClient, seed: Callable[..., N
         {"platform": "myspace"},
         {"format": "story"},
         {"state": "approved"},
-        {"sort": "priority"},
+        {"sort": "popular"},
         {"hits_only": "maybe"},
     ],
 )
@@ -626,7 +636,7 @@ def test_the_cursor_is_opaque_text_that_can_travel_in_a_url(
         cursor_of({"sort": "recent", "date": "2026-12-16T12:00:00", "id": "x"}),
         cursor_of({"sort": "recent", "date": "yesterday", "id": "x"}),
         cursor_of({"sort": "recent", "date": "2026-12-16T12:00:00Z", "id": "x", "extra": 1}),
-        cursor_of({"sort": "priority", "date": "2026-12-16T12:00:00Z", "id": "x"}),
+        cursor_of({"sort": "popular", "date": "2026-12-16T12:00:00Z", "id": "x"}),
         cursor_of({"sort": "recent", "date": "2026-12-16T12:00:00Z", "id": 7}),
         cursor_of(["recent"]),
         cursor_of({"sort": "recent", "date": 1765886400, "id": "x"}),
@@ -1188,7 +1198,7 @@ def test_the_openapi_types_the_query_parameters_of_the_list(openapi: dict[str, A
     assert not any(p["required"] for p in parameters.values())
     schemas = openapi["components"]["schemas"]
     enums = {name: enum_values(schemas, p["schema"]) for name, p in parameters.items()}
-    assert enums["sort"] == {"recent", "hits"}
+    assert enums["sort"] == {"recent", "hits", "priority"}
     assert enums["state"] == {"unreviewed", "idea", "discarded"}
     assert enums["market"] == {"us", "cn", "mx"}
     assert "trend" in enums["format"]

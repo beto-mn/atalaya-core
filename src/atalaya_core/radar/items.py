@@ -4,9 +4,17 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Annotated, Any, Final, Literal, TypedDict
 
-from pydantic import AfterValidator, AwareDatetime, BaseModel, BeforeValidator, ConfigDict
+from pydantic import (
+    AfterValidator,
+    AwareDatetime,
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    FiniteFloat,
+)
 from sqlalchemy import ColumnElement, and_, func, or_, tuple_, type_coerce
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Mapped
 from sqlmodel import Session, col, select
 
 from atalaya_core.radar.models import CapturedItem
@@ -19,7 +27,7 @@ type Platform = Literal[
 type ManualPlatform = Literal["instagram", "tiktok", "linkedin", "x", "creative_center"]
 type ItemFormat = Literal["long_video", "short", "article", "podcast", "post", "carousel", "trend"]
 type ItemState = Literal["unreviewed", "idea", "discarded"]
-type Sort = Literal["recent", "hits"]
+type Sort = Literal["recent", "hits", "priority"]
 
 PAGE_SIZE: Final = 50
 # "Hits only" threshold of `outlier_ratio` (docs/domain/calculations.md).
@@ -96,6 +104,7 @@ class _Cursor(BaseModel):
     date: UtcDatetime
     id: str
     ratio: float | None = None
+    score: FiniteFloat | None = None
 
 
 @dataclass(frozen=True)
@@ -108,7 +117,8 @@ class ItemPage:
 def _encode_cursor(item: CapturedItem, sort: Sort) -> str:
     date = item.published_at or item.captured_at
     ratio = item.outlier_ratio if sort == "hits" else None
-    token = _Cursor(sort=sort, date=date, id=item.id, ratio=ratio).model_dump_json()
+    score = item.priority_score if sort == "priority" else None
+    token = _Cursor(sort=sort, date=date, id=item.id, ratio=ratio, score=score).model_dump_json()
     return base64.urlsafe_b64encode(token.encode()).decode()
 
 
@@ -149,16 +159,24 @@ def _before_in_date_order(cursor: _Cursor) -> ColumnElement[bool]:
     )
 
 
+def _score_column(sort: Literal["hits", "priority"]) -> Mapped[float | None]:
+    # The orders that rank by a number, with the items that have none at the end.
+    if sort == "hits":
+        return col(CapturedItem.outlier_ratio)
+    return col(CapturedItem.priority_score)
+
+
 def _after_cursor(cursor: _Cursor) -> ColumnElement[bool]:
     if cursor.sort == "recent":
         return _before_in_date_order(cursor)
-    ratio = col(CapturedItem.outlier_ratio)
-    if cursor.ratio is None:
-        return and_(ratio.is_(None), _before_in_date_order(cursor))
+    column = _score_column(cursor.sort)
+    value = cursor.ratio if cursor.sort == "hits" else cursor.score
+    if value is None:
+        return and_(column.is_(None), _before_in_date_order(cursor))
     return or_(
-        ratio < cursor.ratio,
-        and_(ratio == cursor.ratio, _before_in_date_order(cursor)),
-        ratio.is_(None),
+        column < value,
+        and_(column == value, _before_in_date_order(cursor)),
+        column.is_(None),
     )
 
 
@@ -166,7 +184,7 @@ def _order_by(sort: Sort) -> list[ColumnElement[Any]]:
     by_date: list[ColumnElement[Any]] = [_date_of_item.desc(), col(CapturedItem.id).desc()]
     if sort == "recent":
         return by_date
-    return [col(CapturedItem.outlier_ratio).desc().nulls_last(), *by_date]
+    return [_score_column(sort).desc().nulls_last(), *by_date]
 
 
 def list_items(
