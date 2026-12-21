@@ -250,18 +250,20 @@ The schemas of every request and response are in the OpenAPI (`/api/openapi.json
 
 ### `GET /api/radar/items`
 
-Answers `{"items": [...], "next_cursor": "<opaque>" | null, "total": <number>}`. Each item has `id`, `source_id`, `platform`, `market`, `account`, `url`, `title`, `excerpt`, `format`, `approx_traffic`, `duration_s`, `language`, `published_at`, `captured_at`, `metrics` (`views`, `likes`, `comments`, `read_at`), `outlier_ratio`, `origin`, `note` and `state`.
+Answers `{"items": [...], "next_cursor": "<opaque>" | null, "total": <number>}`. Each item has `id`, `source_id`, `platform`, `market`, `account`, `url`, `title`, `excerpt`, `format`, `approx_traffic`, `duration_s`, `language`, `published_at`, `captured_at`, `metrics` (`views`, `likes`, `comments`, `read_at`), `outlier_ratio`, `priority_score`, `priority_status`, `priority_reason`, `relevance`, `pillar`, `origin`, `note` and `state`.
+
+`priority_score` and `priority_status` come from the [priority score](#priority-score): the score is a number, or `null` while the status is `pending_judgment`, and the status is `ok`, `no_performance_data` or `pending_judgment`. `priority_reason`, `relevance` and `pillar` come from the relevance judgment, which is not connected yet: they are always `null`.
 
 | Query parameter | Value |
 |---|---|
 | `market`, `platform`, `account`, `format`, `state` | Keep the items with exactly that value. The closed lists are in the [domain model](docs/domain/domain-model.md#closed-lists); a value outside them is a `422` |
 | `since` | ISO 8601 date and time **with a timezone** (for example `2026-12-01T00:00:00Z`; write `+` as `%2B` in a URL). Keeps the items whose date is at or after it. A value without a timezone is a `422` |
 | `hits_only` | `true` keeps the items with `outlier_ratio` at or above `3.0` ([`calculations.md`](docs/domain/calculations.md#outlier_ratio--what-hit)); items without a ratio are left out |
-| `sort` | `recent` (default) or `hits` |
+| `sort` | `recent` (default), `hits` or `priority` |
 | `cursor` | The `next_cursor` of the previous page |
 
 - **Date of an item.** Its `published_at`, or its `captured_at` when the source gives none. `since` and `sort=recent` use it.
-- **Order.** `recent`: date of the item, newest first. `hits`: `outlier_ratio`, highest first, with the items that have none at the end. Ties are broken by date and then by `id`, so the order is stable.
+- **Order.** `recent`: date of the item, newest first. `hits`: `outlier_ratio`, highest first, with the items that have none at the end. `priority`: `priority_score`, highest first, with the items that have none (`pending_judgment`) at the end. Ties are broken by date and then by `id`, so the order is stable.
 - **Pages.** A page has 50 items; there is no `limit`. `next_cursor` is `null` on the last page. The cursor is opaque and only valid with the `sort` it came from. A corrupt cursor, or one used with another `sort`, is a `422`. The cursor marks a position, not a page number, so items added between two pages do not repeat or skip items.
 - **`total`.** How many items meet the filters, without counting the cursor: the same number on every page.
 

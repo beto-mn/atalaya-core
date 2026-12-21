@@ -94,6 +94,11 @@ class RadarItem(BaseModel):
     captured_at: datetime
     metrics: Metrics
     outlier_ratio: float | None
+    priority_score: float | None
+    priority_status: Literal["ok", "no_performance_data", "pending_judgment"]
+    priority_reason: str | None
+    relevance: float | None
+    pillar: str | None
     origin: Literal["auto", "manual"]
     note: str | None
     state: ItemState
@@ -199,7 +204,10 @@ def _to_radar_item(item: CapturedItem) -> RadarItem:
     metrics = Metrics(
         views=item.views, likes=item.likes, comments=item.comments, read_at=item.metrics_read_at
     )
-    return RadarItem.model_validate({**item.model_dump(), "metrics": metrics})
+    # The judgment of relevance is stored apart from the item and is not connected yet, so
+    # its three fields are always null.
+    judgment: dict[str, None] = {"priority_reason": None, "relevance": None, "pillar": None}
+    return RadarItem.model_validate({**item.model_dump(), **judgment, "metrics": metrics})
 
 
 def _sources_path(request: Request) -> Path | None:
