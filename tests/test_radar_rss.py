@@ -24,22 +24,25 @@ from atalaya_core.jobs.scheduler import Job, JobError, JobResult, Scheduler
 from atalaya_core.main import create_app
 from atalaya_core.radar import rss
 from atalaya_core.radar.models import CapturedItem
+from atalaya_core.radar.recompute import NoJudgment, RelevanceLookup
 from atalaya_core.radar.rss import (
     FETCH_ERROR,
     FETCH_TIMEOUT,
     HTTP_STATUS,
     MAX_RESPONSE_BYTES,
     PARSE_ERROR,
+    PRIORITY_FAILED,
     RESPONSE_TOO_LARGE,
     USER_AGENT,
     capture_source,
     rss_jobs,
 )
 from atalaya_core.radar.sources import Source
-from atalaya_core.radar.store import store_items
+from atalaya_core.radar.store import StoreResult, store_items
 
 FIXTURES = Path(__file__).parent / "fixtures"
 NOW = datetime(2026, 12, 16, 9, 0, tzinfo=UTC)
+SETTINGS = Settings()
 SCENARIO_TIMEOUT = 10.0
 
 type Handler = (
@@ -91,10 +94,18 @@ def serving(body: bytes, status: int = 200) -> Handler:
     return lambda request: httpx.Response(status, content=body)
 
 
-def capture(source: Source, engine: Engine, handler: Handler) -> JobResult:
+def capture(
+    source: Source,
+    engine: Engine,
+    handler: Handler,
+    relevance: RelevanceLookup | None = None,
+    now: datetime = NOW,
+) -> JobResult:
+    lookup = NoJudgment() if relevance is None else relevance
+
     async def scenario() -> JobResult:
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
-            return await capture_source(source, engine, client, clock=lambda: NOW)
+            return await capture_source(source, engine, client, SETTINGS, lookup, lambda: now)
 
     return run_scenario(scenario())
 
@@ -237,6 +248,116 @@ def test_running_a_capture_twice_does_not_duplicate_anything(engine: Engine) -> 
     assert [(item.id, item.url_normalized) for item in stored_items(engine)] == rows
 
 
+# Priority score at capture
+
+
+class FailsOnCall:
+    """A relevance that gives 0.5 and raises on one call. A capture recomputes the items in
+    the order of the feed, so the failing item is the one at that position."""
+
+    def __init__(self, failing_call: int) -> None:
+        self.failing_call = failing_call
+        self.calls = 0
+
+    def __call__(self, item_id: str) -> float | None:
+        self.calls += 1
+        if self.calls == self.failing_call:
+            raise RuntimeError("the lookup is down")
+        return 0.5
+
+
+def test_a_new_item_is_recomputed_when_it_is_stored(engine: Engine) -> None:
+    capture(make_source(), engine, serving(fixture("rss.xml")))
+
+    for item in stored_items(engine):
+        assert item.priority_status == "pending_judgment"
+        assert item.priority_computed_at == NOW
+
+
+def test_a_recaptured_item_is_recomputed_with_the_time_of_the_new_run(engine: Engine) -> None:
+    handler = serving(fixture("rss.xml"))
+    capture(make_source(), engine, handler)
+    later = NOW + timedelta(days=1)
+
+    result = capture(make_source(), engine, handler, now=later)
+
+    assert result == JobResult(items_new=0)
+    assert [item.priority_computed_at for item in stored_items(engine)] == [later, later]
+
+
+def test_the_relevance_of_the_collector_reaches_the_score(engine: Engine) -> None:
+    capture(make_source(), engine, serving(fixture("rss.xml")), relevance=lambda item_id: 0.5)
+
+    first = item_by_title(engine, "First example post")
+    # No metrics in a feed: 100 x 0.5 x 0.5 x freshness (1.75 days, 7-day half-life).
+    assert first.priority_status == "no_performance_data"
+    assert first.priority_score == 21.0
+
+
+def test_a_recompute_that_fails_leaves_its_item_stored_without_a_score_and_the_rest_scored(
+    engine: Engine, caplog: pytest.LogCaptureFixture
+) -> None:
+    with caplog.at_level(logging.WARNING):
+        result = capture(
+            make_source(), engine, serving(fixture("rss.xml")), relevance=FailsOnCall(2)
+        )
+
+    assert result == JobResult(items_new=2, error_code=PRIORITY_FAILED)
+    scored = item_by_title(engine, "First example post")
+    assert (scored.priority_status, scored.priority_score) == ("no_performance_data", 21.0)
+    failed = item_by_title(engine, "Second example post")
+    assert failed.url == "https://blog.example.com/posts/second"
+    assert failed.priority_status == "pending_judgment"
+    assert (failed.priority_score, failed.priority_computed_at) == (None, None)
+    assert "radar_priority_failed source_id=src_blog count=1" in caplog.text
+    assert "the lookup is down" not in caplog.text
+    assert "Second example post" not in caplog.text
+
+
+def test_a_failed_write_of_a_score_is_rolled_back_with_its_item_only(engine: Engine) -> None:
+    score_writes: list[str] = []
+
+    def fail_the_second_score_write(
+        _connection: Any, _cursor: Any, statement: str, *_: Any
+    ) -> None:
+        if (
+            not statement.startswith("UPDATE captured_item")
+            or "priority_computed_at" not in statement
+        ):
+            return
+        score_writes.append(statement)
+        if len(score_writes) == 2:
+            raise RuntimeError("the write failed")
+
+    event.listen(engine, "before_cursor_execute", fail_the_second_score_write)
+    try:
+        result = capture(
+            make_source(), engine, serving(fixture("rss.xml")), relevance=lambda item_id: 0.5
+        )
+    finally:
+        event.remove(engine, "before_cursor_execute", fail_the_second_score_write)
+
+    assert result == JobResult(items_new=2, error_code=PRIORITY_FAILED)
+    assert len(score_writes) == 2
+    assert item_by_title(engine, "First example post").priority_computed_at == NOW
+    failed = item_by_title(engine, "Second example post")
+    assert (failed.priority_score, failed.priority_computed_at) == (None, None)
+
+
+def test_skipped_entries_win_over_a_failed_recompute_in_the_error_code(
+    engine: Engine, caplog: pytest.LogCaptureFixture
+) -> None:
+    with caplog.at_level(logging.WARNING):
+        result = capture(
+            make_source(), engine, serving(fixture("rss-partial.xml")), relevance=FailsOnCall(1)
+        )
+
+    assert result == JobResult(items_new=2, error_code=PARSE_ERROR)
+    assert [item.title for item in stored_items(engine)] == ["Valid one", "Valid two"]
+    assert "radar_entries_skipped source_id=src_blog count=2" in caplog.text
+    assert "radar_priority_failed source_id=src_blog count=1" in caplog.text
+
+
 def test_a_writer_that_saves_a_url_of_the_batch_right_after_its_first_read_waits_for_the_commit(
     engine: Engine,
 ) -> None:
@@ -272,9 +393,9 @@ def test_a_writer_that_saves_a_url_of_the_batch_right_after_its_first_read_waits
     batch = [captured("one", "auto"), captured("two", "auto"), captured("three", "auto")]
     event.listen(engine, "after_cursor_execute", save_the_first_url_from_another_connection)
 
-    inserted = store_items(engine, batch)
+    result = store_items(engine, batch, NOW, SETTINGS, NoJudgment())
 
-    assert inserted == 3
+    assert result == StoreResult(inserted=3, priority_failed=0)
     assert rival_outcome == ["waited"]
     assert [(item.title, item.origin) for item in stored_items(engine)] == [
         ("one", "auto"),
@@ -303,7 +424,7 @@ def test_waiting_for_the_write_lock_does_not_stop_the_event_loop(
         transport = httpx.MockTransport(serving(fixture("rss.xml")))
         async with httpx.AsyncClient(transport=transport) as client:
             capture = asyncio.create_task(
-                capture_source(make_source(), engine, client, clock=lambda: NOW)
+                capture_source(make_source(), engine, client, SETTINGS, NoJudgment(), lambda: NOW)
             )
             await waiting_for_the_lock.wait()
             for _ in range(20):
@@ -327,7 +448,9 @@ def test_several_captures_at_once_store_each_item_once(engine: Engine) -> None:
         async with httpx.AsyncClient(transport=transport) as client:
             return await asyncio.gather(
                 *(
-                    capture_source(make_source(), engine, client, clock=lambda: NOW)
+                    capture_source(
+                        make_source(), engine, client, SETTINGS, NoJudgment(), lambda: NOW
+                    )
                     for _ in range(6)
                 )
             )
@@ -671,6 +794,19 @@ def test_the_request_is_a_get_with_a_generic_user_agent_and_nothing_personal(
     assert str(request.url) == "https://blog.example.com/feed.xml"
     assert request.headers["user-agent"] == USER_AGENT == "Atalaya-feed-reader/0.1"
     assert not {"cookie", "authorization", "referer"} & set(request.headers)
+
+
+def test_the_registered_job_recomputes_with_no_judgment_by_default(
+    engine: Engine, settings: Settings, tmp_path: Path
+) -> None:
+    job = single_job(engine, settings, tmp_path, serving(fixture("rss.xml")))
+
+    result = run_scenario(job.run())
+
+    assert result == JobResult(items_new=2)
+    for item in stored_items(engine):
+        assert item.priority_status == "pending_judgment"
+        assert item.priority_computed_at is not None
 
 
 def test_the_client_ignores_the_proxy_and_credentials_of_the_environment(

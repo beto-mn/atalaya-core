@@ -16,6 +16,7 @@ from sqlalchemy import Engine
 from atalaya_core.config import Settings
 from atalaya_core.jobs.scheduler import Job, JobError, JobKind, JobResult, utc_now
 from atalaya_core.radar.models import CapturedItem
+from atalaya_core.radar.recompute import NoJudgment, RelevanceLookup
 from atalaya_core.radar.sources import Source, SourceKind, SourcesError, load_sources
 from atalaya_core.radar.store import store_items
 from atalaya_core.radar.urls import is_http_url, normalize_url
@@ -33,6 +34,7 @@ FETCH_ERROR = "fetch_error"
 HTTP_STATUS = "http_status"
 RESPONSE_TOO_LARGE = "response_too_large"
 PARSE_ERROR = "parse_error"
+PRIORITY_FAILED = "priority_failed"
 
 _DURATION = re.compile(r"^\d{1,9}(:\d{1,9}){0,2}$")
 
@@ -199,13 +201,18 @@ async def capture_source(
     source: Source,
     engine: Engine,
     client: httpx.AsyncClient,
+    settings: Settings,
+    relevance: RelevanceLookup,
     clock: Callable[[], datetime] = utc_now,
 ) -> JobResult:
-    """Capture one feed: download, map every entry and store what is new.
+    """Capture one feed: download, map every entry, store what is new and recompute the
+    priority score of every stored item as of this run's `captured_at`.
 
     An entry that cannot be mapped is skipped and the run ends with `parse_error`, keeping
-    the items it did store (BR-RAD-004). The store runs in a thread: it may wait for the
-    SQLite write lock, and that wait must not stop the event loop.
+    the items it did store (BR-RAD-004). A recompute that fails leaves its item stored without
+    a new score and the run ends with `priority_failed`, unless entries were also skipped:
+    then `parse_error` wins. The store runs in a thread: it may wait for the SQLite write lock,
+    and that wait must not stop the event loop.
     """
     if source.url is None:
         raise JobError(PARSE_ERROR)
@@ -221,11 +228,26 @@ async def capture_source(
             skipped += 1
     if skipped:
         logger.warning("radar_entries_skipped source_id=%s count=%d", source.id, skipped)
-    stored = await asyncio.to_thread(store_items, engine, items)
-    return JobResult(items_new=stored, error_code=PARSE_ERROR if skipped else None)
+    result = await asyncio.to_thread(store_items, engine, items, captured_at, settings, relevance)
+    if result.priority_failed:
+        logger.warning(
+            "radar_priority_failed source_id=%s count=%d", source.id, result.priority_failed
+        )
+    error_code = None
+    if skipped:
+        error_code = PARSE_ERROR
+    elif result.priority_failed:
+        error_code = PRIORITY_FAILED
+    return JobResult(items_new=result.inserted, error_code=error_code)
 
 
-def _capture_job(source: Source, engine: Engine, transport: httpx.AsyncBaseTransport | None) -> Job:
+def _capture_job(
+    source: Source,
+    engine: Engine,
+    settings: Settings,
+    relevance: RelevanceLookup,
+    transport: httpx.AsyncBaseTransport | None,
+) -> Job:
     async def run() -> JobResult:
         # One client, and one request, per run: no cookie jar outlives a request. The
         # environment is ignored, so proxies and `.netrc` credentials are never used.
@@ -236,19 +258,23 @@ def _capture_job(source: Source, engine: Engine, transport: httpx.AsyncBaseTrans
             follow_redirects=False,
             trust_env=False,
         ) as client:
-            return await capture_source(source, engine, client)
+            return await capture_source(source, engine, client, settings, relevance)
 
     return Job(JobKind.CAPTURE, source.id, source.period, run)
 
 
 def rss_jobs(
-    settings: Settings, engine: Engine, transport: httpx.AsyncBaseTransport | None = None
+    settings: Settings,
+    engine: Engine,
+    transport: httpx.AsyncBaseTransport | None = None,
+    relevance: RelevanceLookup | None = None,
 ) -> list[Job]:
     """One capture job per `rss` or `trends` source of the sources file.
 
     A missing or invalid file gives no jobs and a log line: the app still starts.
-    `transport` lets tests replace the network.
+    `transport` lets tests replace the network. `relevance` defaults to `NoJudgment`.
     """
+    lookup = NoJudgment() if relevance is None else relevance
     try:
         sources = load_sources(settings.radar_sources_path)
     except SourcesError as error:
@@ -261,7 +287,7 @@ def rss_jobs(
         )
         return []
     return [
-        _capture_job(source, engine, transport)
+        _capture_job(source, engine, settings, lookup, transport)
         for source in sources
         if source.kind in (SourceKind.RSS, SourceKind.TRENDS)
     ]
