@@ -1,6 +1,6 @@
 # atalaya-core
 
-Atalaya core: FastAPI backend, tech radar collectors, change queue, second-brain chatbot, and Mac sync agent.
+Atalaya core: FastAPI backend, tech radar collectors, and second-brain chatbot, plus the local deployment of the whole app.
 
 ## Requirements
 
@@ -275,6 +275,84 @@ Captures a link by hand. Body `{"url": "<https URL>", "platform": "instagram" | 
 ### `GET /api/radar/sources`
 
 Answers a list of `{id, name, kind, market, platform, account, last_run_at, last_status, error_code}`, in the order of the sources file, starting with the `manual` source. The last three come from the latest finished capture of the source (see [RSS and Trends capture](#rss-and-trends-capture)); `last_status` is `never` when it has none. If the sources file is missing or invalid, it answers `503` with `error_code` `sources_missing` or `sources_invalid`; the items keep working.
+
+## Deployment
+
+Atalaya runs on one Mac, with Docker Compose. Everything that runs it lives in this repo: the [`Dockerfile`](Dockerfile) of the API and the [`deploy/`](deploy) folder. Nothing is configured by hand outside them.
+
+![Local deployment](docs/diagrams/architecture.svg)
+
+| Path | What it is |
+|---|---|
+| [`Dockerfile`](Dockerfile) | Image of the API: pinned base images, locked production dependencies only, a non-root user (`10001`) and no secrets in any layer. It starts `uvicorn` without access log. |
+| [`deploy/docker-compose.yml`](deploy/docker-compose.yml) | The `api` and `web` services, their network, and the volumes. |
+| [`deploy/nginx/default.conf`](deploy/nginx/default.conf) | Proxy of `web`: the static app, `/api/` to `api:8000`, and `index.html` for any other path. |
+| [`deploy/.env.example`](deploy/.env.example) | Every variable of the deployment, with example values. |
+| [`deploy/scripts/`](deploy/scripts) | `start.sh` (what the LaunchAgent runs), and the scripts that render, install and uninstall the LaunchAgent. |
+| [`deploy/launchagent/`](deploy/launchagent) | Template of the LaunchAgent plist. |
+
+### How it is wired
+
+- **Ports.** Only `web` publishes a port: `127.0.0.1:9000`. `api` publishes none and is reachable only from `web`, on the Compose network (`172.30.0.0/24`, with `web` at the fixed address `172.30.0.10`).
+- **Proxy.** `web` sets `Host` to the one the browser sent and replaces `X-Forwarded-For` with the address it sees (see [Behind the `web` proxy](#behind-the-web-proxy)). `ATALAYA_TRUSTED_PROXIES` in the env file holds the address of `web`.
+- **Data.** The SQLite file is on the `data` volume, mounted at `/data`. It survives `down` and rebuilds.
+- **Vaults.** The knowledge vault and the finance vault are mounted **read only**, at `/vaults/knowledge` and `/vaults/finance`, and so is the radar sources file, at `/config/radar-sources.json`. A host path that does not exist stops the start instead of being created.
+- **Web image.** Compose builds `web` from the `Dockerfile` of the `atalaya-web` clone at `../../atalaya-web` (the sibling of this repo), or at `WEB_REPO_DIR` if you set it.
+
+### Configure
+
+Requirements: Docker Desktop, and a clone of `atalaya-web` as described above.
+
+The real env file lives **outside the repo**. Copy the example and edit the copy:
+
+```sh
+mkdir -p "$HOME/.config/atalaya"
+cp deploy/.env.example "$HOME/.config/atalaya/atalaya.env"
+```
+
+It has the host paths (`KNOWLEDGE_VAULT_DIR`, `FINANCE_VAULT_DIR`, `RADAR_SOURCES_FILE`, and optionally `WEB_REPO_DIR`), which only Compose reads, and the `ATALAYA_*` settings of [Configuration](#configuration). Compose uses the file twice: for the `${...}` of `docker-compose.yml`, and as the environment of `api`. The example allows the gateway of the Compose network (`172.30.0.1/32`) in `ATALAYA_ALLOWED_NETWORKS` next to loopback, because with Docker Desktop a request from the host reaches `web` through it (nginx sees `172.30.0.1`). On another runtime, if requests get a 403 `network_not_allowed`, find the network gateway with `docker network inspect atalaya_internal` and adjust the line.
+
+### Start, stop and logs
+
+Run these from the root of this repo. Every command needs the path of the env file:
+
+```sh
+export ATALAYA_ENV_FILE="$HOME/.config/atalaya/atalaya.env"
+compose() { docker compose --env-file "$ATALAYA_ENV_FILE" -f deploy/docker-compose.yml "$@"; }
+
+compose up -d --build   # build the images and start; the app is at http://127.0.0.1:9000
+compose logs -f         # follow the logs of both services (add `api` or `web` to pick one)
+compose ps              # state of the services
+compose down            # stop and remove the containers; the database stays
+```
+
+`compose down -v` also deletes the `data` volume, which is the database. After `git pull`, run `up -d --build` again; if only `api` was rebuilt, also run `compose restart web`, so nginx looks up the address of `api` again.
+
+### Start at login
+
+The LaunchAgent opens Docker Desktop, waits for the engine (up to 180 seconds) and runs `docker compose up -d`, every time you log in. Installing it changes your Mac, so do it once and on purpose. Run the scripts from the clone you want to keep, because its path goes into the plist:
+
+```sh
+deploy/scripts/install-launchagent.sh     # renders the plist, checks it, loads it
+deploy/scripts/uninstall-launchagent.sh   # unloads it and deletes the plist
+```
+
+They use the env file at `$HOME/.config/atalaya/atalaya.env`; set `ATALAYA_ENV_FILE` to use another one. What `start.sh` prints goes to `~/Library/Logs/atalaya/launchagent.log`. Uninstalling does not stop the containers: use `compose down`.
+
+### Logs
+
+The API writes its logs to stdout, one line per record: `<time> <level> <logger> <message>`. Messages carry ids and codes only. Neither `uvicorn` (`--no-access-log`) nor nginx (`access_log off`) logs requests, because an access log records the path of every request, and paths are private. Read them with `compose logs`.
+
+### Checks
+
+The deployment has its own gates, besides the [quality gates](#quality-gates). Run them with an env file made from the example:
+
+```sh
+ATALAYA_ENV_FILE="$PWD/deploy/.env.example" docker compose --env-file deploy/.env.example -f deploy/docker-compose.yml config
+shellcheck deploy/scripts/*.sh
+```
+
+The first must print no error, and no service but `web` may have `ports`, only on `127.0.0.1`.
 
 ## Quality gates
 
