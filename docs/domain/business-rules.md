@@ -239,10 +239,11 @@ Each source declares `retention_days`: how long its terms allow its original dat
 
 ### BR-RAD-004 · Failure isolation
 
-Each source is captured in its own run. A source that fails writes a `JobRun` with `status = error` and an `error_code` (a code such as `fetch_timeout`, `http_status`, `parse_error` or `quota_exceeded`; never a message with content, BR-SEC-006), and the other sources still run. The failure is visible in the sources endpoint (`last_status`, `error_code`) and in the dashboard (`fail-safe`).
+Each source is captured in its own run. A source that fails writes a `JobRun` with `status = error` and an `error_code` (a code such as `fetch_timeout`, `http_status`, `parse_error`, `priority_failed` or `quota_exceeded`; never a message with content, BR-SEC-006), and the other sources still run. The failure is visible in the sources endpoint (`last_status`, `error_code`) and in the dashboard (`fail-safe`).
 
 - **Example:** the feed `https://news.example.org/rss` times out. Its run ends `error` with `fetch_timeout`; the other sources end `ok` and store their new items.
 - **Edge case:** a feed returns 50 entries and 1 of them cannot be parsed. The other 49 are stored, the run ends `error` with `parse_error`, and `items_new` counts the ones that were stored. The next run tries again; already stored entries are not duplicated (BR-RAD-002).
+- **Edge case:** the capture recomputes the priority score of each item it stores, in the same transaction (see [`calculations.md`](calculations.md#priority_score--what-to-focus-on)). If the recompute of one item fails, that item is stored anyway with no new score, the others are stored and scored, and the run ends `error` with `priority_failed`, keeping `items_new`. The log line carries only the count. If entries were also skipped, the code is `parse_error`. The daily job scores the item at its next run.
 
 ### BR-RAD-005 · Overdue jobs run once, on start and on every scheduler check
 
