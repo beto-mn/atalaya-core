@@ -1,0 +1,71 @@
+# Local deployment of Atalaya: `web` (nginx, the only service that publishes a port) and `api`.
+# Run it with deploy/scripts/start.sh, or by hand as the README explains. The variables
+# below come from the env file passed with `--env-file` (see .env.example).
+name: atalaya
+
+services:
+  api:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    # The settings (ATALAYA_*). The file lives outside the repo.
+    env_file:
+      - ${ATALAYA_ENV_FILE:?set ATALAYA_ENV_FILE to the path of the env file}
+    volumes:
+      - type: volume
+        source: data
+        target: /data
+      # Read only until a safe write path exists. A missing host path is an error, not a
+      # directory that Docker creates as root.
+      - type: bind
+        source: ${KNOWLEDGE_VAULT_DIR:?set KNOWLEDGE_VAULT_DIR in the env file}
+        target: /vaults/knowledge
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${FINANCE_VAULT_DIR:?set FINANCE_VAULT_DIR in the env file}
+        target: /vaults/finance
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${RADAR_SOURCES_FILE:?set RADAR_SOURCES_FILE in the env file}
+        target: /config/radar-sources.json
+        read_only: true
+        bind:
+          create_host_path: false
+    networks:
+      - internal
+
+  web:
+    build:
+      # The Dockerfile of atalaya-web builds the static app and the nginx image.
+      context: ${WEB_REPO_DIR:-../../atalaya-web}
+    restart: unless-stopped
+    depends_on:
+      - api
+    ports:
+      # Loopback only: nothing else may reach the app from the network.
+      - "127.0.0.1:9000:80"
+    volumes:
+      # The proxy configuration is mounted, not baked into the image of web.
+      - type: bind
+        source: ./nginx/default.conf
+        target: /etc/nginx/conf.d/default.conf
+        read_only: true
+    networks:
+      internal:
+        # Fixed, because ATALAYA_TRUSTED_PROXIES in the env file names it.
+        ipv4_address: 172.30.0.10
+
+networks:
+  internal:
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
+          gateway: 172.30.0.1
+
+volumes:
+  data:
