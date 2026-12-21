@@ -231,6 +231,7 @@ Each `rss` and `trends` source has its own daily capture job (see [Scheduled job
 | `http_status` | The server did not answer with a success status (a redirect counts) |
 | `response_too_large` | The response is over 5 MiB |
 | `parse_error` | The response is not a feed, or some entries could not be read (the others are stored) |
+| `priority_failed` | The priority score of some items could not be computed (every item is stored, those without a new score). `parse_error` wins when entries were also skipped |
 
 The state of a source (`ok`, `error` with its code, or `never` when it has no finished run) is the latest finished `job_run` of its capture job.
 
@@ -242,7 +243,7 @@ Four columns of `captured_item` hold the result: `performance_score`, `priority_
 
 - **Daily job.** The `priority` job covers every source and runs once a day, because freshness changes with time alone. It recomputes every item with the same `now`, committing every 200 items, so a capture waits for one chunk at most, and running the database work in a worker thread, off the event loop. It creates no items, so its runs have `items_new = 0`. Until a judgment is stored every item is `pending_judgment`: the app registers the job with `NoJudgment`, a lookup that has no relevance for any item.
 - **One item.** `recompute_priority(session, item_id, now, settings, relevance)` in `atalaya_core.radar.recompute` computes one item and sets its four columns. It does **not** commit: the caller does, inside its own transaction. `relevance` is a `RelevanceLookup`, a callable from an item id to a number from 0 to 1 or `None`. It raises `ItemNotFoundError` for an id that does not exist and `InvalidRelevanceError` for a relevance outside 0 to 1, and in both cases changes nothing.
-- **Today.** Only the daily job calls `recompute_priority`: a change in an item's metrics or judgment shows in its score at the next daily run.
+- **Today.** Two callers: the daily job, and the RSS and Trends capture, which recomputes every item it inserts or refreshes in the same transaction, in its own savepoint, with the capture time as `now`. A recompute that fails leaves that item stored without a new score and the run ends `priority_failed`. A change in an item's metrics or judgment that does not come through that capture shows in its score at the next daily run.
 
 ## Radar API
 
