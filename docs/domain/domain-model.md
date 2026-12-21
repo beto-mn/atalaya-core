@@ -151,6 +151,21 @@ One execution of a scheduled job. **Durable table.**
 | `items_new` | integer | Items stored for the first time in this run. Re-captured URLs do not count |
 | `error_code` | text or null | A code such as `fetch_timeout`, never a message with content (BR-SEC-006) |
 
+### Radar summary
+
+Not an entity: a read-only view over `CapturedItem` and the latest `JobRun` of each source, served by `GET /api/radar/summary` for the home screen. It stores nothing, so it is never out of date.
+
+| Part | Rule |
+|---|---|
+| Counts by state | Items in each `state`. The three add up to the total of items |
+| Unreviewed today | `unreviewed` items whose date is at or after the midnight of now in the configured timezone (`ATALAYA_TIMEZONE`, an IANA name, `UTC` by default), taken as an instant |
+| Hits in the last 7 days | Items in any `state` whose date is at or after now minus 7 × 24 hours and whose `outlier_ratio` is at or above the "hits only" threshold (`calculations.md`). A moving window, not calendar days |
+| Top hits | The first 4 items of the previous set in `sort=hits` order: `outlier_ratio` highest first, ties by date and then by `id` |
+| Latest idea | The `idea` item with the most recent `state_changed_at`, then the highest `id`. An idea with no `state_changed_at` goes last |
+| Failing sources | Sources whose latest finished capture run has `status = error`, with that run's `error_code` and `finished_at`. A source that never ran, or whose latest run is `ok`, is not listed |
+
+The date of an item is the same as in the list: `COALESCE(published_at, captured_at)`. Every count uses the filters of `GET /api/radar/items`, so it equals the `total` of that list with the equivalent query. If the sources file is missing or invalid, the summary still answers: its sources part says `sources_missing` or `sources_invalid` and lists no failing source.
+
 ## Rebuildable vs durable
 
 | Table | Kind | If it is dropped… |
