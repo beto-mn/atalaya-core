@@ -116,6 +116,15 @@
       "tag": "durable"
     },
     {
+      "id": "priority",
+      "type": "backend",
+      "label": "Priority recompute",
+      "sublabel": "same transaction",
+      "stage": 3,
+      "row": 2,
+      "tag": "per item"
+    },
+    {
       "id": "api",
       "type": "backend",
       "label": "Radar API",
@@ -177,6 +186,19 @@
       "variant": "emphasis"
     },
     {
+      "from": "normalize",
+      "to": "priority",
+      "label": "each new or updated item",
+      "classification": "fails alone: priority_failed",
+      "variant": "default"
+    },
+    {
+      "from": "priority",
+      "to": "items",
+      "label": "score, status",
+      "variant": "emphasis"
+    },
+    {
       "from": "scheduler",
       "to": "runs",
       "label": "capture JobRun",
@@ -217,7 +239,8 @@
       "items": [
         "A failing source writes JobRun status=error with an error_code",
         "The other sources keep running",
-        "The sources endpoint shows last_status per source"
+        "The sources endpoint shows last_status per source",
+        "A failed score recompute keeps the item stored without a new score; the run ends with priority_failed"
       ]
     },
     {
