@@ -96,3 +96,25 @@ def test_a_list_that_is_not_json_is_rejected_at_startup(
 
     with pytest.raises(SettingsError):
         Settings()
+
+
+def test_timezone_defaults_to_utc(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("ATALAYA_TIMEZONE", raising=False)
+
+    assert Settings().timezone == "UTC"
+
+
+def test_timezone_reads_an_iana_name(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ATALAYA_TIMEZONE", "America/Mexico_City")
+
+    assert Settings().timezone == "America/Mexico_City"
+
+
+@pytest.mark.parametrize("name", ["Mars/Base", "Europe", "", "../etc/passwd"])
+def test_an_unknown_timezone_stops_the_app_at_startup(
+    monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    monkeypatch.setenv("ATALAYA_TIMEZONE", name)
+
+    with pytest.raises(ValidationError):
+        Settings()
