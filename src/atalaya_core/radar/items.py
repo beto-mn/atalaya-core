@@ -241,3 +241,16 @@ def create_manual(
         raise DuplicateItemError(existing_id) from None
     session.refresh(item)
     return item
+
+
+def count_items(session: Session, filters: ItemFilters) -> int:
+    """How many items meet the filters: the `total` of `list_items` without fetching a page."""
+    return session.exec(
+        select(func.count()).select_from(CapturedItem).where(*_filter_conditions(filters))
+    ).one()
+
+
+def top_items(session: Session, filters: ItemFilters, sort: Sort, limit: int) -> list[CapturedItem]:
+    """The first `limit` items that meet the filters, in the order of `list_items`."""
+    query = select(CapturedItem).where(*_filter_conditions(filters))
+    return list(session.exec(query.order_by(*_order_by(sort)).limit(limit)))
