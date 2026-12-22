@@ -1,0 +1,26 @@
+{
+  "prompt_version": "example-v1",
+  "instructions": "You help a small neighborhood bakery choose which new articles, videos and trends are worth turning into its own social posts. For each item, rate how relevant it is for the bakery's customers, pick the pillar it fits best and explain the rating in one short line.",
+  "pillars": [
+    {
+      "id": "recipes_and_technique",
+      "description": "Recipes, baking methods and tips for better bread and pastry."
+    },
+    {
+      "id": "seasonal_ingredients",
+      "description": "Ingredients and flavors that are in season."
+    },
+    {
+      "id": "behind_the_counter",
+      "description": "How the bakery works day to day: early mornings, ovens and the people who bake."
+    },
+    {
+      "id": "neighborhood_life",
+      "description": "Local events, traditions and the people of the neighborhood."
+    },
+    {
+      "id": "offers_and_orders",
+      "description": "Special offers, holiday menus and how to place an order."
+    }
+  ]
+}

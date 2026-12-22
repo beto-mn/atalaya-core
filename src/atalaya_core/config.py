@@ -2,7 +2,7 @@ from pathlib import Path
 from typing import Literal, Self
 from zoneinfo import ZoneInfo
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, model_validator
 from pydantic.networks import IPvAnyNetwork
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -61,6 +61,15 @@ class Settings(BaseSettings):
     priority_min_baseline: int = Field(default=5, ge=1)
     # An item with `outlier_ratio` at or above this counts as a hit for the account's consistency.
     priority_hit_threshold: float = Field(default=3.0, gt=0, allow_inf_nan=False)
+
+    # AI judgment of the radar items. The file with the prompt and the pillars lives outside the
+    # repo (see config/judgment.example.json). Unset or empty, the judgment job ends in error and
+    # the rest of the app runs.
+    judgment_config_path: Path | None = None
+    anthropic_api_key: SecretStr | None = None
+    judgment_model: str = "claude-sonnet-5-5"
+    # Most items the judgment job sends to the model per run. It runs once a day.
+    judgment_daily_cap: int = Field(default=100, ge=1)
 
     @field_validator("timezone")
     @classmethod
