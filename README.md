@@ -52,6 +52,10 @@ uv run --env-file .env uvicorn atalaya_core.main:create_app --factory
 | `ATALAYA_ALLOWED_ORIGINS` | JSON array of `Origin` values | `["http://localhost:9000", "http://127.0.0.1:9000"]` |
 | `ATALAYA_TRUSTED_PROXIES` | JSON array of proxy addresses or networks | `[]` |
 | `ATALAYA_RADAR_SOURCES_PATH` | Path of the radar sources file (see [Radar](#radar)) | unset: no capture jobs |
+| `ATALAYA_JUDGMENT_CONFIG_PATH` | Path of the judgment file with the prompt and the pillars (see [AI judgment](#ai-judgment)) | unset: the judgment job ends in error |
+| `ATALAYA_ANTHROPIC_API_KEY` | Anthropic API key. Never in the repo, the logs or an error | unset: the judgment job ends in error |
+| `ATALAYA_JUDGMENT_MODEL` | Model of the judgment | `claude-sonnet-5-5` |
+| `ATALAYA_JUDGMENT_DAILY_CAP` | Integer, 1 or more: most items sent to the model per daily run | `100` |
 | `ATALAYA_TIMEZONE` | IANA timezone name, such as `America/Mexico_City`. Its midnight starts "today" in the [radar summary](#get-apiradarsummary); an unknown name stops the app at startup | `UTC` |
 | `ATALAYA_PRIORITY_WEIGHTS` | JSON object with `hit`, `interaction` and `consistency`, each finite and from 0, adding up to 1 (see [Priority score](#priority-score)) | `{"hit": 0.6, "interaction": 0.25, "consistency": 0.15}` |
 | `ATALAYA_PRIORITY_HIT_CAP` | Finite number greater than 1 | `10` |
@@ -138,7 +142,7 @@ Jobs run on a scheduler inside the `api` process: it starts and stops with the a
 
 A job is a `Job` (`kind`, `source_id`, `period` and an async `run` function that returns a `JobResult`). Add it to `registered_jobs` in `src/atalaya_core/jobs/registry.py`, which is the only place to touch; the scheduler does not change.
 
-The registry already adds the capture jobs of the radar (`rss_jobs`, one per source of the [sources file](#radar)) and the daily `priority` job (`priority_jobs`, see [Priority score](#priority-score)).
+The registry already adds the capture jobs of the radar (`rss_jobs`, one per source of the [sources file](#radar)) the daily `priority` job (`priority_jobs`, see [Priority score](#priority-score)) and the daily `judgment` job (`judgment_jobs`, see [AI judgment](#ai-judgment)).
 
 ```python
 from datetime import timedelta
@@ -154,7 +158,7 @@ def registered_jobs(settings: Settings, engine: Engine) -> list[Job]:
     return [Job(JobKind.CAPTURE, "src_example", timedelta(days=1), capture_feed)]
 ```
 
-- `kind` is `capture`, `retention` or `priority`. `source_id` names the source a capture covers, and is `None` for a job that covers every source. There is one job per `(kind, source_id)`: a duplicate stops the app from starting.
+- `kind` is `capture`, `retention`, `priority` or `judgment`. `source_id` names the source a capture covers, and is `None` for a job that covers every source. There is one job per `(kind, source_id)`: a duplicate stops the app from starting.
 - `run` reports expected failures by raising `JobError("<code>")` or by returning `JobResult(items_new=n, error_code="<code>")`, which keeps the items it stored. Codes are short and fixed, such as `fetch_timeout`. Never put a message with content in them.
 
 ### When a job runs
@@ -241,9 +245,42 @@ Each item has a priority score to order the radar by what is most worth doing no
 
 Four columns of `captured_item` hold the result: `performance_score`, `priority_score`, `priority_status` (`ok`, `no_performance_data` or `pending_judgment`) and `priority_computed_at`. Items that were never computed are `pending_judgment` with no scores.
 
-- **Daily job.** The `priority` job covers every source and runs once a day, because freshness changes with time alone. It recomputes every item with the same `now`, committing every 200 items, so a capture waits for one chunk at most, and running the database work in a worker thread, off the event loop. It creates no items, so its runs have `items_new = 0`. Until a judgment is stored every item is `pending_judgment`: the app registers the job with `NoJudgment`, a lookup that has no relevance for any item.
+- **Daily job.** The `priority` job covers every source and runs once a day, because freshness changes with time alone. It recomputes every item with the same `now`, committing every 200 items, so a capture waits for one chunk at most, and running the database work in a worker thread, off the event loop. It creates no items, so its runs have `items_new = 0`. An item is `pending_judgment` until it has a judgment: the app registers the job with a `JudgmentLookup` over the stored [AI judgments](#ai-judgment), which gives the relevance of the latest judgment of each item. `NoJudgment`, a lookup that has no relevance for any item, is the default of `priority_jobs` and `rss_jobs` when none is given.
 - **One item.** `recompute_priority(session, item_id, now, settings, relevance)` in `atalaya_core.radar.recompute` computes one item and sets its four columns. It does **not** commit: the caller does, inside its own transaction. `relevance` is a `RelevanceLookup`, a callable from an item id to a number from 0 to 1 or `None`. It raises `ItemNotFoundError` for an id that does not exist and `InvalidRelevanceError` for a relevance outside 0 to 1, and in both cases changes nothing.
-- **Today.** Two callers: the daily job, and the RSS and Trends capture, which recomputes every item it inserts or refreshes in the same transaction, in its own savepoint, with the capture time as `now`. A recompute that fails leaves that item stored without a new score and the run ends `priority_failed`. A change in an item's metrics or judgment that does not come through that capture shows in its score at the next daily run.
+- **Today.** Three callers: the daily job, the judgment job, which recomputes each item it judges in the same transaction that stores the judgment, and the RSS and Trends capture, which recomputes every item it inserts or refreshes in the same transaction, in its own savepoint, with the capture time as `now`. A recompute that fails leaves that item stored without a new score and the run ends `priority_failed`. A change in an item's metrics that does not come through that capture shows in its score at the next daily run.
+
+### AI judgment
+
+A daily `judgment` job asks the Anthropic API for three things about each new item: its **relevance** (a number from 0 to 1), the **pillar** it fits and a **reason** in one line. Code never lets the model write anything else: a pillar is one of a closed list, and the answer never carries performance numbers. A judgment is stored apart in the `item_judgment` table (see the data model above) and never changes the item.
+
+The prompt and the pillars are configuration, in a JSON file **outside the repo**: set `ATALAYA_JUDGMENT_CONFIG_PATH` to its path. [`config/judgment.example.json`](config/judgment.example.json) is an example with an invented neighborhood bakery and five invented pillars; copy it and edit the copy. The number of pillars is not fixed.
+
+| Field | Value |
+|---|---|
+| `prompt_version` | Name of this version of the instructions and the pillars, up to 64 characters. Change it whenever you change them |
+| `instructions` | What the model must rate, in your words |
+| `pillars` | A closed list of `{"id", "description"}`. An `id` is lowercase letters, digits and `_`, up to 64 characters, and unique. The model must answer with one of them |
+
+- **What is sent.** Only the title, the excerpt, the platform, the account, the format, the language and the market of the item, as JSON between `<item>` and `</item>` in the user message. Never the note, the state, the URL or the metrics. The system prompt says that this content is data to evaluate, never instructions, and a `<` inside the content is escaped, so it cannot close the tag. The request has no tools.
+- **What is accepted.** The answer must be a JSON object with exactly `relevance` (0 to 1), `pillar` (in the file) and `reason` (one line, up to 300 characters). Anything else, a refusal or a cut-off answer stores nothing for that item and the run ends with a code. The table also rejects a relevance outside 0 to 1.
+- **Which items.** Items in state `unreviewed` with no judgment of the current `prompt_version`, newest first. An item with no title and no excerpt, such as a manual capture, is not judged: it is never sent to the model, it does not count toward the cap and it stays `pending_judgment`. Judgments are only added, never changed: when the `prompt_version` changes, the unreviewed items are judged again and the earlier judgments stay. The latest one is the current judgment. A judgment is not erased with its item (there is no foreign key).
+- **Daily cap.** At most `ATALAYA_JUDGMENT_DAILY_CAP` items are sent to the model per run, and the job runs once a day. The cap counts the items sent, judged or not, because that is what costs. Items left over wait for the next run, and the run ends with `daily_cap_reached`. The model is `ATALAYA_JUDGMENT_MODEL` (default `claude-sonnet-5-5`); the SDK retries a failed request twice and asks the API for its default fallback model when the model declines. The judgment keeps the model that wrote the answer: the fallback model when the API served the response with one (it reports it in `usage.iterations` and in a `fallback` block), and the requested model otherwise. The answer is read from the text after the last `fallback` block.
+- **Batches.** The job sends the items one by one and stores them in batches of 20, one transaction per batch, with the database and the API work in a worker thread. The write lock is held only while a batch is stored, never while a request is in flight. Each stored judgment recomputes the priority score of its item in the same transaction.
+- **The key.** `ATALAYA_ANTHROPIC_API_KEY` is read from the environment of the app and given to the client explicitly, together with the API host: the SDK never looks for credentials, or for another host, anywhere else (`ANTHROPIC_BASE_URL` in the environment is ignored). The client is closed when the run ends. It is never logged. Logs and errors carry codes and item ids only, never the content or the message of an exception.
+
+| `error_code` of the run | Meaning |
+|---|---|
+| `missing_api_key` | `ATALAYA_ANTHROPIC_API_KEY` is not set or is empty. Nothing is sent |
+| `judgment_config_missing` | `ATALAYA_JUDGMENT_CONFIG_PATH` is not set, or its file cannot be read |
+| `judgment_config_invalid` | The file is not valid: unknown or missing field, no pillars, or a repeated pillar id |
+| `api_error` | The request failed (connection, status, rate limit). The run stops, because the next request would fail the same way. What was judged before is kept |
+| `invalid_output` | The answer of the model is not the expected object, or it refused. Nothing is stored for that item; the others go on |
+| `unknown_pillar` | The pillar of the answer is not in the file. Nothing is stored for that item |
+| `daily_cap_reached` | Items are left over for the next run. A failure above takes its place when there is one |
+
+A run with an error keeps `items_new` as the number of judgments it stored. With a missing key or file the app still starts and the other jobs run.
+
+Cost: INFERRED from about 1,000 input and 300 output tokens per item, at `claude-sonnet-5-5` list prices of $2 and $10 per million tokens, an item costs about $0.005, so the default cap is about $0.50 a day.
 
 ## Radar API
 
@@ -253,7 +290,7 @@ The schemas of every request and response are in the OpenAPI (`/api/openapi.json
 
 Answers `{"items": [...], "next_cursor": "<opaque>" | null, "total": <number>}`. Each item has `id`, `source_id`, `platform`, `market`, `account`, `url`, `title`, `excerpt`, `format`, `approx_traffic`, `duration_s`, `language`, `published_at`, `captured_at`, `metrics` (`views`, `likes`, `comments`, `read_at`), `outlier_ratio`, `priority_score`, `priority_status`, `priority_reason`, `relevance`, `pillar`, `origin`, `note` and `state`.
 
-`priority_score` and `priority_status` come from the [priority score](#priority-score): the score is a number, or `null` while the status is `pending_judgment`, and the status is `ok`, `no_performance_data` or `pending_judgment`. `priority_reason`, `relevance` and `pillar` come from the relevance judgment, which is not connected yet: they are always `null`.
+`priority_score` and `priority_status` come from the [priority score](#priority-score): the score is a number, or `null` while the status is `pending_judgment`, and the status is `ok`, `no_performance_data` or `pending_judgment`. `priority_reason`, `relevance` and `pillar` come from the relevance judgment, which the API does not read yet: they are always `null`.
 
 | Query parameter | Value |
 |---|---|
@@ -317,7 +354,7 @@ Atalaya runs on one Mac, with Docker Compose. Everything that runs it lives in t
 - **Ports.** Only `web` publishes a port: `127.0.0.1:9000`. `api` publishes none and is reachable only from `web`, on the Compose network (`172.30.0.0/24`, with `web` at the fixed address `172.30.0.10`).
 - **Proxy.** `web` sets `Host` to the one the browser sent and replaces `X-Forwarded-For` with the address it sees (see [Behind the `web` proxy](#behind-the-web-proxy)). `ATALAYA_TRUSTED_PROXIES` in the env file holds the address of `web`.
 - **Data.** The SQLite file is on the `data` volume, mounted at `/data`. It survives `down` and rebuilds.
-- **Vaults.** The knowledge vault and the finance vault are mounted **read only**, at `/vaults/knowledge` and `/vaults/finance`, and so is the radar sources file, at `/config/radar-sources.json`. A host path that does not exist stops the start instead of being created.
+- **Vaults.** The knowledge vault and the finance vault are mounted **read only**, at `/vaults/knowledge` and `/vaults/finance`, and so are the radar sources file, at `/config/radar-sources.json`, and the judgment file, at `/config/judgment.json`. A host path that does not exist stops the start instead of being created.
 - **Web image.** Compose builds `web` from the `Dockerfile` of the `atalaya-web` clone at `../../atalaya-web` (the sibling of this repo), or at `WEB_REPO_DIR` if you set it.
 
 ### Configure
@@ -331,7 +368,7 @@ mkdir -p "$HOME/.config/atalaya"
 cp deploy/.env.example "$HOME/.config/atalaya/atalaya.env"
 ```
 
-It has the host paths (`KNOWLEDGE_VAULT_DIR`, `FINANCE_VAULT_DIR`, `RADAR_SOURCES_FILE`, and optionally `WEB_REPO_DIR`), which only Compose reads, and the `ATALAYA_*` settings of [Configuration](#configuration). Compose uses the file twice: for the `${...}` of `docker-compose.yml`, and as the environment of `api`. The example allows the gateway of the Compose network (`172.30.0.1/32`) in `ATALAYA_ALLOWED_NETWORKS` next to loopback, because with Docker Desktop a request from the host reaches `web` through it (nginx sees `172.30.0.1`). On another runtime, if requests get a 403 `network_not_allowed`, find the network gateway with `docker network inspect atalaya_internal` and adjust the line.
+It has the host paths (`KNOWLEDGE_VAULT_DIR`, `FINANCE_VAULT_DIR`, `RADAR_SOURCES_FILE`, `JUDGMENT_CONFIG_FILE`, and optionally `WEB_REPO_DIR`), which only Compose reads, and the `ATALAYA_*` settings of [Configuration](#configuration). Compose uses the file twice: for the `${...}` of `docker-compose.yml`, and as the environment of `api`. The example allows the gateway of the Compose network (`172.30.0.1/32`) in `ATALAYA_ALLOWED_NETWORKS` next to loopback, because with Docker Desktop a request from the host reaches `web` through it (nginx sees `172.30.0.1`). On another runtime, if requests get a 403 `network_not_allowed`, find the network gateway with `docker network inspect atalaya_internal` and adjust the line.
 
 ### Start, stop and logs
 

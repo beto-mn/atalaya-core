@@ -350,12 +350,13 @@ Freshness changes with time alone, so a stored score ages: a job runs once a day
 
 The calculation for one item is `recompute_priority`. It reads the item and its baseline, sets `performance_score`, `priority_score`, `priority_status` and `priority_computed_at` on the item, and leaves the commit to its caller. A capture, a retention refresh or a judgment can therefore call it inside its own transaction: nothing is stored until the caller commits, and the caller decides what a failed recompute rolls back (the capture rolls back only the score, see BR-RAD-004).
 
-Two things call it today:
+Three things call it today:
 
 - **The RSS and Trends capture**, for every item it inserts or refreshes, in the same transaction that stores the item and with the run's capture time as `now`. A new item is scored as soon as it is stored. If the recompute of one item fails, that item is stored anyway with no new score and the run ends `error` with `priority_failed` (see BR-RAD-004).
+- **The judgment job**, for every item it judges, in the same transaction that stores the judgment and with the relevance that was just validated (BR-RAD-009).
 - **The daily job**, for every item, because freshness changes with time alone.
 
-A change in metrics or in the judgment that does not come through that capture shows in the score at the next daily run, not at once. Items that were never computed have `priority_status = pending_judgment` and no scores.
+A change in metrics that does not come through that capture shows in the score at the next daily run, not at once. Items that were never computed have `priority_status = pending_judgment` and no scores.
 
 The values are stored as the dashboard shows them: `performance_score` with 2 decimals and `priority_score` with 1.
 
