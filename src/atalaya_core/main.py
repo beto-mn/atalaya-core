@@ -79,6 +79,7 @@ def create_app(
     )
     install_error_handlers(app)
     app.state.radar_sources_path = settings.radar_sources_path
+    app.state.timezone = settings.timezone
     app.include_router(health.router)
     app.include_router(radar.router)
     # Added last so it is the outermost middleware and covers every response.

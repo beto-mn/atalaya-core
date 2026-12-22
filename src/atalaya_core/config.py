@@ -1,7 +1,8 @@
 from pathlib import Path
 from typing import Literal, Self
+from zoneinfo import ZoneInfo
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from pydantic.networks import IPvAnyNetwork
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -44,6 +45,8 @@ class Settings(BaseSettings):
     trusted_proxies: list[IPvAnyNetwork] = []
     # Radar sources: a JSON file kept outside the repo. Unset means no capture jobs.
     radar_sources_path: Path | None = None
+    # Timezone (IANA name) whose midnight starts "today" in the radar summary.
+    timezone: str = "UTC"
     # Priority score (docs/domain/calculations.md). The weights are a JSON object, for example
     # '{"hit": 0.5, "interaction": 0.3, "consistency": 0.2}', and must add up to 1.
     priority_weights: PriorityWeights = PriorityWeights()
@@ -58,6 +61,15 @@ class Settings(BaseSettings):
     priority_min_baseline: int = Field(default=5, ge=1)
     # An item with `outlier_ratio` at or above this counts as a hit for the account's consistency.
     priority_hit_threshold: float = Field(default=3.0, gt=0, allow_inf_nan=False)
+
+    @field_validator("timezone")
+    @classmethod
+    def _timezone_is_known(cls, value: str) -> str:
+        try:
+            ZoneInfo(value)
+        except (ValueError, OSError, LookupError):
+            raise ValueError("timezone must be an IANA timezone name") from None
+        return value
 
     @model_validator(mode="after")
     def _baseline_can_reach_its_minimum(self) -> Self:

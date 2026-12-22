@@ -52,6 +52,7 @@ uv run --env-file .env uvicorn atalaya_core.main:create_app --factory
 | `ATALAYA_ALLOWED_ORIGINS` | JSON array of `Origin` values | `["http://localhost:9000", "http://127.0.0.1:9000"]` |
 | `ATALAYA_TRUSTED_PROXIES` | JSON array of proxy addresses or networks | `[]` |
 | `ATALAYA_RADAR_SOURCES_PATH` | Path of the radar sources file (see [Radar](#radar)) | unset: no capture jobs |
+| `ATALAYA_TIMEZONE` | IANA timezone name, such as `America/Mexico_City`. Its midnight starts "today" in the [radar summary](#get-apiradarsummary); an unknown name stops the app at startup | `UTC` |
 | `ATALAYA_PRIORITY_WEIGHTS` | JSON object with `hit`, `interaction` and `consistency`, each finite and from 0, adding up to 1 (see [Priority score](#priority-score)) | `{"hit": 0.6, "interaction": 0.25, "consistency": 0.15}` |
 | `ATALAYA_PRIORITY_HIT_CAP` | Finite number greater than 1 | `10` |
 | `ATALAYA_PRIORITY_INTERACTION_CAP` | Finite number greater than 1 | `3` |
@@ -230,6 +231,7 @@ Each `rss` and `trends` source has its own daily capture job (see [Scheduled job
 | `http_status` | The server did not answer with a success status (a redirect counts) |
 | `response_too_large` | The response is over 5 MiB |
 | `parse_error` | The response is not a feed, or some entries could not be read (the others are stored) |
+| `priority_failed` | The priority score of some items could not be computed (every item is stored, those without a new score). `parse_error` wins when entries were also skipped |
 
 The state of a source (`ok`, `error` with its code, or `never` when it has no finished run) is the latest finished `job_run` of its capture job.
 
@@ -241,7 +243,7 @@ Four columns of `captured_item` hold the result: `performance_score`, `priority_
 
 - **Daily job.** The `priority` job covers every source and runs once a day, because freshness changes with time alone. It recomputes every item with the same `now`, committing every 200 items, so a capture waits for one chunk at most, and running the database work in a worker thread, off the event loop. It creates no items, so its runs have `items_new = 0`. Until a judgment is stored every item is `pending_judgment`: the app registers the job with `NoJudgment`, a lookup that has no relevance for any item.
 - **One item.** `recompute_priority(session, item_id, now, settings, relevance)` in `atalaya_core.radar.recompute` computes one item and sets its four columns. It does **not** commit: the caller does, inside its own transaction. `relevance` is a `RelevanceLookup`, a callable from an item id to a number from 0 to 1 or `None`. It raises `ItemNotFoundError` for an id that does not exist and `InvalidRelevanceError` for a relevance outside 0 to 1, and in both cases changes nothing.
-- **Today.** Only the daily job calls `recompute_priority`: a change in an item's metrics or judgment shows in its score at the next daily run.
+- **Today.** Two callers: the daily job, and the RSS and Trends capture, which recomputes every item it inserts or refreshes in the same transaction, in its own savepoint, with the capture time as `now`. A recompute that fails leaves that item stored without a new score and the run ends `priority_failed`. A change in an item's metrics or judgment that does not come through that capture shows in its score at the next daily run.
 
 ## Radar API
 
@@ -277,6 +279,23 @@ Captures a link by hand. Body `{"url": "<https URL>", "platform": "instagram" | 
 ### `GET /api/radar/sources`
 
 Answers a list of `{id, name, kind, market, platform, account, last_run_at, last_status, error_code}`, in the order of the sources file, starting with the `manual` source. The last three come from the latest finished capture of the source (see [RSS and Trends capture](#rss-and-trends-capture)); `last_status` is `never` when it has none. If the sources file is missing or invalid, it answers `503` with `error_code` `sources_missing` or `sources_invalid`; the items keep working.
+
+### `GET /api/radar/summary`
+
+The counts and highlights of the radar for the home screen, in one call. It takes no query parameters. Answers:
+
+| Field | Value |
+|---|---|
+| `counts` | `{unreviewed, idea, discarded}`: how many items are in each state |
+| `unreviewed_today` | `unreviewed` items whose date is at or after today's midnight |
+| `hits_last_7_days` | Items, in any state, whose date is at or after now minus 7 × 24 hours and whose `outlier_ratio` is at or above the `hits_only` threshold (`3.0`) |
+| `latest_idea` | `{id, title, note}` of the item most recently marked as an idea, or `null`. Ties are broken by `id` |
+| `top_hits` | Up to 4 of the items counted in `hits_last_7_days`, in the order of `sort=hits`, with the same schema as `GET /api/radar/items`. The first one is the best `outlier_ratio` |
+| `sources` | `{status, error_count, failing}`. `failing` lists `{id, name, error_code, last_run_at}` of each source whose latest finished capture failed, as in `GET /api/radar/sources`, and `error_count` is its length |
+
+- **Dates.** The date of an item is the same as in the list (`published_at`, or `captured_at` when the source gives none). "Today" starts at midnight in the timezone of `ATALAYA_TIMEZONE` (default `UTC`); "last 7 days" is a moving window that ends now. Neither has an upper bound, like `since` in the list.
+- **Same numbers as the list.** Each count equals the `total` of `GET /api/radar/items` with the equivalent filters: `state=<state>`, `state=unreviewed&since=<midnight>` and `hits_only=true&since=<now minus 7 days>`.
+- **Sources file.** If it is missing or invalid, the answer is still `200`: `sources.status` is `sources_missing` or `sources_invalid`, `failing` is empty and the rest is unchanged. `status` is `ok` otherwise.
 
 ## Deployment
 

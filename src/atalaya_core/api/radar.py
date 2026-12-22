@@ -4,6 +4,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Any, Literal, Self
 from urllib.parse import urlsplit
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.exceptions import RequestValidationError
@@ -38,12 +39,14 @@ from atalaya_core.radar.items import (
 from atalaya_core.radar.models import CapturedItem
 from atalaya_core.radar.source_status import LastStatus, last_capture
 from atalaya_core.radar.sources import (
+    SOURCES_MISSING,
     Market,
     SourceKind,
     SourcePlatform,
     SourcesError,
     load_sources,
 )
+from atalaya_core.radar.summary import build_summary
 from atalaya_core.radar.urls import is_http_url, normalize_url
 
 NOTE_MAX_LENGTH = 2000
@@ -285,3 +288,89 @@ def get_sources(
             )
         )
     return radar_sources
+
+
+class StateCounts(BaseModel):
+    unreviewed: int
+    idea: int
+    discarded: int
+
+
+class LatestIdea(BaseModel):
+    id: str
+    title: str | None
+    note: str | None
+
+
+class FailingSource(BaseModel):
+    id: str
+    name: str
+    error_code: str | None
+    last_run_at: datetime | None
+
+
+class SourcesSummary(BaseModel):
+    """`status` is `ok` unless the sources file cannot be used; then `failing` is empty."""
+
+    status: Literal["ok", "sources_missing", "sources_invalid"]
+    error_count: int
+    failing: list[FailingSource]
+
+
+class RadarSummary(BaseModel):
+    counts: StateCounts
+    unreviewed_today: int
+    hits_last_7_days: int
+    latest_idea: LatestIdea | None
+    top_hits: list[RadarItem]
+    sources: SourcesSummary
+
+
+def get_now() -> datetime:
+    """The current time. A dependency so the tests can set the clock."""
+    return datetime.now(UTC)
+
+
+def _timezone(request: Request) -> ZoneInfo:
+    return ZoneInfo(request.app.state.timezone)
+
+
+@router.get("/summary", response_model=RadarSummary)
+def get_summary(
+    session: SessionDep,
+    sources_path: Annotated[Path | None, Depends(_sources_path)],
+    now: Annotated[datetime, Depends(get_now)],
+    tz: Annotated[ZoneInfo, Depends(_timezone)],
+) -> RadarSummary:
+    status: Literal["ok", "sources_missing", "sources_invalid"] = "ok"
+    try:
+        sources = load_sources(sources_path)
+    except SourcesError as error:
+        # BR-SEC-006: log only the code, never the path or the content of the file.
+        logger.error("radar_sources_failed error_code=%s", error.error_code)
+        status = "sources_missing" if error.error_code == SOURCES_MISSING else "sources_invalid"
+        sources = []
+    summary = build_summary(session, sources, now, tz)
+    idea = summary.latest_idea
+    return RadarSummary(
+        counts=StateCounts(**summary.count_by_state),
+        unreviewed_today=summary.unreviewed_today,
+        hits_last_7_days=summary.hits_last_7_days,
+        latest_idea=None
+        if idea is None
+        else LatestIdea(id=idea.id, title=idea.title, note=idea.note),
+        top_hits=[_to_radar_item(item) for item in summary.top_hits],
+        sources=SourcesSummary(
+            status=status,
+            error_count=len(summary.failing_sources),
+            failing=[
+                FailingSource(
+                    id=failure.id,
+                    name=failure.name,
+                    error_code=failure.error_code,
+                    last_run_at=failure.last_run_at,
+                )
+                for failure in summary.failing_sources
+            ],
+        ),
+    )
