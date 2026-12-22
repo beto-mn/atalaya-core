@@ -8,7 +8,7 @@ import pytest
 from conftest import ClientFactory
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from httpx import Response
+from httpx2 import Response
 from starlette.routing import Route
 from starlette.types import Message, Receive, Scope, Send
 
