@@ -208,6 +208,11 @@ def list_items(
     return ItemPage(items=page, next_cursor=next_cursor, total=total)
 
 
+def get_item(session: Session, item_id: str) -> CapturedItem | None:
+    """The item with that id in any state. Returns None when it does not exist."""
+    return session.get(CapturedItem, item_id)
+
+
 def update_item(
     session: Session, item_id: str, changes: ItemChanges, now: datetime
 ) -> CapturedItem | None:
