@@ -7,6 +7,7 @@ from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import Path as PathParam
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import (
@@ -33,6 +34,7 @@ from atalaya_core.radar.items import (
     Platform,
     Sort,
     create_manual,
+    get_item,
     list_items,
     update_item,
 )
@@ -51,6 +53,8 @@ from atalaya_core.radar.urls import is_http_url, normalize_url
 
 NOTE_MAX_LENGTH = 2000
 DUPLICATE = "duplicate"
+# What `CapturedItem.id` generates (`uuid4().hex`).
+ITEM_ID_PATTERN = r"^[0-9a-f]{32}$"
 
 logger = logging.getLogger(__name__)
 
@@ -229,6 +233,16 @@ def get_items(query: Annotated[ItemsQuery, Query()], session: SessionDep) -> Rad
         next_cursor=page.next_cursor,
         total=page.total,
     )
+
+
+@router.get("/items/{item_id}", response_model=RadarItem, responses=ITEM_ERRORS)
+def get_one_item(
+    item_id: Annotated[str, PathParam(pattern=ITEM_ID_PATTERN)], session: SessionDep
+) -> RadarItem:
+    item = get_item(session, item_id)
+    if item is None:
+        raise HTTPException(status_code=404)
+    return _to_radar_item(item)
 
 
 @router.patch("/items/{item_id}", response_model=RadarItem, responses=ITEM_ERRORS)

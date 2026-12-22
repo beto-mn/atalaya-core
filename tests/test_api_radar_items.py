@@ -1,6 +1,7 @@
 import base64
 import json
 import socket
+import uuid
 from collections.abc import Callable, Iterable
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -851,6 +852,104 @@ def test_an_unknown_id_is_a_404_with_an_error_code(api: TestClient) -> None:
     assert response.json() == {"error_code": "not_found"}
 
 
+# --- GET /api/radar/items/{id} ---------------------------------------------------------
+
+
+def real_id() -> str:
+    """An id as `CapturedItem` generates it."""
+    return uuid.uuid4().hex
+
+
+def one_item(api: TestClient, item_id: str) -> Any:
+    return api.get(f"{ITEMS}/{item_id}")
+
+
+@pytest.mark.parametrize("state", ["unreviewed", "idea", "discarded"])
+def test_an_item_in_any_state_is_returned_as_it_is_in_the_list(
+    api: TestClient, seed: Callable[..., None], state: str
+) -> None:
+    item_id = real_id()
+    seed(
+        make_item(
+            item_id,
+            state=state,
+            outlier_ratio=4.5,
+            priority_score=0.75,
+            priority_status="ok",
+            note="keep",
+        ),
+        make_item(real_id()),
+    )
+
+    response = one_item(api, item_id)
+
+    assert response.status_code == 200
+    body = response.json()
+    assert set(body) == ITEM_KEYS
+    assert body["state"] == state
+    assert body["priority_score"] == 0.75
+    assert body["priority_status"] == "ok"
+    listed = [item for item in api.get(ITEMS).json()["items"] if item["id"] == item_id]
+    assert listed == [body]
+
+
+def test_a_well_formed_id_that_does_not_exist_is_a_404_with_an_error_code(
+    api: TestClient, seed: Callable[..., None]
+) -> None:
+    seed(make_item(real_id()))
+
+    response = one_item(api, real_id())
+
+    assert response.status_code == 404
+    assert response.json() == {"error_code": "not_found"}
+
+
+@pytest.mark.parametrize(
+    "item_id",
+    [
+        "a" * 31,
+        "a" * 33,
+        "not-an-id",
+        "g" * 32,
+        "A" * 32,
+        "a" * 32 + "%0A",
+        " " + "a" * 32,
+    ],
+)
+def test_an_id_that_is_not_32_lowercase_hex_characters_is_a_validation_error(
+    api: TestClient, item_id: str
+) -> None:
+    response = one_item(api, item_id)
+
+    assert response.status_code == 422
+    assert response.json() == VALIDATION_ERROR
+
+
+def test_a_read_of_one_item_does_not_need_an_origin(
+    api: TestClient, seed: Callable[..., None]
+) -> None:
+    item_id = real_id()
+    seed(make_item(item_id))
+
+    assert one_item(api, item_id).status_code == 200
+
+
+def test_a_read_of_one_item_from_a_network_or_a_host_not_allowed_is_rejected(
+    app: FastAPI, make_client: ClientFactory
+) -> None:
+    path = f"{ITEMS}/{real_id()}"
+    other_network = make_client(app, source="192.168.1.20")
+    other_host = make_client(app, headers={"Host": "evil.example"})
+
+    network_response = other_network.get(path)
+    host_response = other_host.get(path)
+
+    assert network_response.status_code == 403
+    assert network_response.json() == {"error_code": "network_not_allowed"}
+    assert host_response.status_code == 403
+    assert host_response.json() == {"error_code": "host_not_allowed"}
+
+
 # --- POST /api/radar/items -------------------------------------------------------------
 
 
@@ -1177,7 +1276,7 @@ def test_the_openapi_has_the_routes_of_the_radar(openapi: dict[str, Any]) -> Non
     paths = openapi["paths"]
 
     assert set(paths["/api/radar/items"]) == {"get", "post"}
-    assert set(paths["/api/radar/items/{item_id}"]) == {"patch"}
+    assert set(paths["/api/radar/items/{item_id}"]) == {"get", "patch"}
     assert set(paths["/api/radar/sources"]) == {"get"}
 
 
@@ -1209,6 +1308,7 @@ def test_the_openapi_types_every_response_of_the_radar(openapi: dict[str, Any]) 
     paths = openapi["paths"]
     listing = paths["/api/radar/items"]["get"]["responses"]
     created = paths["/api/radar/items"]["post"]["responses"]
+    fetched = paths["/api/radar/items/{item_id}"]["get"]["responses"]
     patched = paths["/api/radar/items/{item_id}"]["patch"]["responses"]
     sources = paths["/api/radar/sources"]["get"]["responses"]
 
@@ -1217,6 +1317,9 @@ def test_the_openapi_types_every_response_of_the_radar(openapi: dict[str, Any]) 
     assert schema_ref(created["201"]) == "RadarItem"
     assert schema_ref(created["409"]) == "DuplicateError"
     assert schema_ref(created["422"]) == "ErrorResponse"
+    assert schema_ref(fetched["200"]) == "RadarItem"
+    assert schema_ref(fetched["404"]) == "ErrorResponse"
+    assert schema_ref(fetched["422"]) == "ErrorResponse"
     assert schema_ref(patched["200"]) == "RadarItem"
     assert schema_ref(patched["404"]) == "ErrorResponse"
     assert schema_ref(patched["422"]) == "ErrorResponse"
