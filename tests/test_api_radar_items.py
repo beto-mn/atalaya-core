@@ -684,7 +684,12 @@ def test_the_recent_listing_uses_the_index_of_the_date_of_the_item(
     since = (NOW - timedelta(days=1)).isoformat()
     api.get(ITEMS, params={"cursor": cursor, "since": since})
 
-    listing = [(sql, params) for sql, params in statements if "ORDER BY" in sql]
+    # The query of the judgments also has an ORDER BY, inside its window.
+    listing = [
+        (sql, params)
+        for sql, params in statements
+        if "ORDER BY" in sql and "item_judgment" not in sql
+    ]
     assert len(listing) == 1
     sql, params = listing[0]
     with engine.connect() as connection:

@@ -1,5 +1,6 @@
 import logging
 import unicodedata
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Any, Literal, Self
@@ -21,6 +22,7 @@ from pydantic import (
     ValidationError,
     model_validator,
 )
+from sqlmodel import Session
 
 from atalaya_core.db import SessionDep
 from atalaya_core.radar.items import (
@@ -38,7 +40,8 @@ from atalaya_core.radar.items import (
     list_items,
     update_item,
 )
-from atalaya_core.radar.models import CapturedItem
+from atalaya_core.radar.judgment import latest_judgments
+from atalaya_core.radar.models import CapturedItem, ItemJudgment
 from atalaya_core.radar.source_status import LastStatus, last_capture
 from atalaya_core.radar.sources import (
     SOURCES_MISSING,
@@ -204,17 +207,27 @@ ERRORS: dict[int | str, dict[str, object]] = {422: {"model": ErrorResponse}}
 ITEM_ERRORS: dict[int | str, dict[str, object]] = {404: {"model": ErrorResponse}, **ERRORS}
 
 
-def _to_radar_item(item: CapturedItem) -> RadarItem:
+def _to_radar_item(item: CapturedItem, judgment: ItemJudgment | None) -> RadarItem:
     # `RadarItem` lists every field that leaves the API: the rest of the row, such as
     # `url_normalized`, stays inside. The CHECK constraints of the table keep the closed
     # lists valid.
     metrics = Metrics(
         views=item.views, likes=item.likes, comments=item.comments, read_at=item.metrics_read_at
     )
-    # The judgment of relevance is stored apart from the item and is not connected yet, so
-    # its three fields are always null.
-    judgment: dict[str, None] = {"priority_reason": None, "relevance": None, "pillar": None}
-    return RadarItem.model_validate({**item.model_dump(), **judgment, "metrics": metrics})
+    # The judgment of relevance is stored apart from the item: without one, the three fields
+    # are null.
+    judged: dict[str, str | float | None] = {
+        "priority_reason": judgment.reason if judgment else None,
+        "relevance": judgment.relevance if judgment else None,
+        "pillar": judgment.pillar if judgment else None,
+    }
+    return RadarItem.model_validate({**item.model_dump(), **judged, "metrics": metrics})
+
+
+def _to_radar_items(session: Session, items: Sequence[CapturedItem]) -> list[RadarItem]:
+    """One query for the judgments of all the items, not one per item."""
+    judgments = latest_judgments(session, [item.id for item in items])
+    return [_to_radar_item(item, judgments.get(item.id)) for item in items]
 
 
 def _sources_path(request: Request) -> Path | None:
@@ -229,7 +242,7 @@ def get_items(query: Annotated[ItemsQuery, Query()], session: SessionDep) -> Rad
     except InvalidCursorError:
         raise RequestValidationError([]) from None
     return RadarItemPage(
-        items=[_to_radar_item(item) for item in page.items],
+        items=_to_radar_items(session, page.items),
         next_cursor=page.next_cursor,
         total=page.total,
     )
@@ -242,7 +255,7 @@ def get_one_item(
     item = get_item(session, item_id)
     if item is None:
         raise HTTPException(status_code=404)
-    return _to_radar_item(item)
+    return _to_radar_items(session, [item])[0]
 
 
 @router.patch("/items/{item_id}", response_model=RadarItem, responses=ITEM_ERRORS)
@@ -250,7 +263,7 @@ def patch_item(item_id: str, update: RadarItemUpdate, session: SessionDep) -> Ra
     item = update_item(session, item_id, update.changes(), datetime.now(UTC))
     if item is None:
         raise HTTPException(status_code=404)
-    return _to_radar_item(item)
+    return _to_radar_items(session, [item])[0]
 
 
 @router.post(
@@ -268,7 +281,7 @@ def post_item(capture: ManualCapture, session: SessionDep) -> RadarItem | JSONRe
         return JSONResponse(
             {"error_code": DUPLICATE, "existing_id": duplicate.existing_id}, status_code=409
         )
-    return _to_radar_item(item)
+    return _to_radar_items(session, [item])[0]
 
 
 @router.get(
@@ -373,7 +386,7 @@ def get_summary(
         latest_idea=None
         if idea is None
         else LatestIdea(id=idea.id, title=idea.title, note=idea.note),
-        top_hits=[_to_radar_item(item) for item in summary.top_hits],
+        top_hits=_to_radar_items(session, summary.top_hits),
         sources=SourcesSummary(
             status=status,
             error_count=len(summary.failing_sources),

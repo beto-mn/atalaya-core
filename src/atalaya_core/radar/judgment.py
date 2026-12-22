@@ -8,7 +8,7 @@ item and never changes it (BR-RAD-001).
 import asyncio
 import json
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -28,6 +28,7 @@ from pydantic import (
     model_validator,
 )
 from sqlalchemy import Engine, func
+from sqlalchemy.orm import aliased
 from sqlmodel import Session, col, select
 
 from atalaya_core.config import Settings
@@ -269,6 +270,27 @@ def judge_item(
     return parse_output(_text_of(response), config, _served_model(response, model))
 
 
+# The current judgment of an item is its latest one: the greatest `judged_at`, then the
+# greatest `id`. The score and the API both read it through this order.
+_LATEST_FIRST = (col(ItemJudgment.judged_at).desc(), col(ItemJudgment.id).desc())
+
+
+def latest_judgments(session: Session, item_ids: Collection[str]) -> dict[str, ItemJudgment]:
+    """The current judgment of each item that has one, in a single query. Items with no
+    judgment are left out."""
+    if not item_ids:
+        return {}
+    rank = (
+        func.row_number()
+        .over(partition_by=col(ItemJudgment.item_id), order_by=list(_LATEST_FIRST))
+        .label("rank")
+    )
+    ranked = select(ItemJudgment, rank).where(col(ItemJudgment.item_id).in_(item_ids)).subquery()
+    current = aliased(ItemJudgment, ranked)
+    rows = session.exec(select(current).where(ranked.c.rank == 1)).all()
+    return {judgment.item_id: judgment for judgment in rows}
+
+
 class JudgmentLookup:
     """The `RelevanceLookup` over the judgments: the relevance of the latest judgment of an
     item, or `None` when it has none. Each call uses its own short session."""
@@ -281,7 +303,7 @@ class JudgmentLookup:
             return session.exec(
                 select(ItemJudgment.relevance)
                 .where(col(ItemJudgment.item_id) == item_id)
-                .order_by(col(ItemJudgment.judged_at).desc(), col(ItemJudgment.id).desc())
+                .order_by(*_LATEST_FIRST)
                 .limit(1)
             ).first()
 
