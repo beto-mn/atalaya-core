@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg viewBox="0 0 1283 714" role="img" lang="en" aria-labelledby="archify-diagram-title archify-diagram-description" data-animation="trace" data-preset="classic" data-quality-profile="showcase" data-erd-ui="cards" data-reader-fit="intrinsic-height" data-reader-min-text="7.5" style="--flow-cycle: 3.800s; width: 1283px; height: 714px; min-width: 0px;" width="1283" height="714" xmlns="http://www.w3.org/2000/svg"><style>
+<svg viewBox="0 0 1283 950" role="img" lang="en" aria-labelledby="archify-diagram-title archify-diagram-description" data-animation="trace" data-preset="classic" data-quality-profile="showcase" data-erd-ui="cards" data-reader-fit="intrinsic-height" data-reader-min-text="7.5" style="--flow-cycle: 3.800s; width: 1283px; height: 950px; min-width: 0px;" width="1283" height="950" xmlns="http://www.w3.org/2000/svg"><style>
 /*
 JetBrains Mono variable WOFF2 subsets from Google Fonts service revision v24.
 These fixed bytes are shared by the viewer and its SVG/raster exports.
@@ -467,6 +467,17 @@ svg[data-preset="editorial"] { --flow-halo-peak: 0.07; --flow-glow-peak: 0.28; -
   39.474% { opacity: var(--flow-peak, 0.3); }
   63.158%, 100% { stroke-dashoffset: 0px; opacity: 0; }
 }
+@keyframes archify-relay-comet-2 {
+  0% { stroke-dashoffset: calc(var(--flow-len, 0px) + var(--flow-shift, 0px)); opacity: 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.35, 1); }
+  2.211% { opacity: var(--flow-peak, 0.9); }
+  11.053% { stroke-dashoffset: var(--flow-shift, 0px); opacity: var(--flow-peak, 0.9); }
+  15.263%, 100% { stroke-dashoffset: var(--flow-shift, 0px); opacity: 0; }
+}
+@keyframes archify-relay-wake-2 {
+  0%, 3.316% { opacity: 0; }
+  11.053% { opacity: var(--flow-peak, 0.3); }
+  34.737%, 100% { stroke-dashoffset: 0px; opacity: 0; }
+}
 @keyframes archify-relay-node-0 {
   0%, 100% { filter: var(--ambient-node-base-filter, none); }
   0% { filter: var(--ambient-node-base-filter, none); }
@@ -484,6 +495,12 @@ svg[data-preset="editorial"] { --flow-halo-peak: 0.07; --flow-glow-peak: 0.28; -
   39.474% { filter: var(--ambient-node-base-filter, none); }
   42.632%, 50.526% { filter: var(--ambient-node-base-filter,) drop-shadow(0 0 10px var(--arrow-emphasis)); }
   71.053% { filter: var(--ambient-node-base-filter, none); }
+}
+@keyframes archify-relay-node-3 {
+  0%, 100% { filter: var(--ambient-node-base-filter, none); }
+  29.944% { filter: var(--ambient-node-base-filter, none); }
+  33.102%, 40.996% { filter: var(--ambient-node-base-filter,) drop-shadow(0 0 10px var(--arrow-emphasis)); }
+  61.523% { filter: var(--ambient-node-base-filter, none); }
 }
 svg[data-erd-ui="cards"] .er-hue-database { --er-hue: var(--database-stroke); --er-wash: var(--database-fill); }
 svg[data-erd-ui="cards"] .er-hue-frontend { --er-hue: var(--frontend-stroke); --er-wash: var(--frontend-fill); }
@@ -535,7 +552,7 @@ svg[data-erd-ui="cards"]:has([data-legend-semantic-kind="optional"]:is(:hover, :
 svg[data-theme="light"] { --bg: #f4f5f7; --grid: #e9edf2; --canvas-dot: #e2e7ec; --text: #111827; --text-muted: #5b6474; --text-dim: #9aa3b2; --text-faint: #6b7280; --panel: #ffffff; --panel-border: #e5e7eb; --lane-fill: rgba(248, 250, 252, 0.65); --lane-stroke: #cbd5e1; --arrow: #64748b; --arrow-emphasis: #059669; --arrow-security: #b43b57; --arrow-dashed: #6d4fc2; --edge-label: #5b6474; --mask: #ffffff; --frontend-fill: rgba(34, 211, 238, 0.15); --frontend-stroke: #0891b2; --backend-fill: rgba(52, 211, 153, 0.18); --backend-stroke: #059669; --database-fill: rgba(167, 139, 250, 0.2); --database-stroke: #7c3aed; --cloud-fill: rgba(251, 191, 36, 0.18); --cloud-stroke: #d97706; --security-fill: rgba(251, 113, 133, 0.15); --security-stroke: #e11d48; --messagebus-fill: rgba(251, 146, 60, 0.15); --messagebus-stroke: #ea580c; --external-fill: rgba(148, 163, 184, 0.18); --external-stroke: #64748b; --toolbar-bg: rgba(255, 255, 255, 0.92); --toolbar-border: #cbd5e1; --toolbar-text: #334155; --toolbar-hover: #ffffff; --toolbar-menu-bg: #ffffff; --reader-accent: #077f9c; --flow-cycle: ; --flow-halo-peak: ; --flow-glow-peak: ; --flow-tail-peak: ; --flow-head-peak: ; --flow-wake-peak: ; --flow-ripple-peak: ; --flow-peak: ; --er-hue: ; --er-wash: ; }
 svg[data-theme="dark"] { --bg: #020617; --grid: #1e293b; --canvas-dot: rgba(148, 163, 184, 0.16); --text: #ffffff; --text-muted: #94a3b8; --text-dim: #475569; --text-faint: #7d8da1; --panel: rgba(15, 23, 42, 0.5); --panel-border: #1e293b; --lane-fill: rgba(15, 23, 42, 0.22); --lane-stroke: #334155; --arrow: #94a3b8; --arrow-emphasis: #34d399; --arrow-security: #e28295; --arrow-dashed: #9d8df1; --edge-label: #94a3b8; --mask: #0f172a; --frontend-fill: rgba(8, 51, 68, 0.4); --frontend-stroke: #22d3ee; --backend-fill: rgba(6, 78, 59, 0.4); --backend-stroke: #34d399; --database-fill: rgba(76, 29, 149, 0.4); --database-stroke: #a78bfa; --cloud-fill: rgba(120, 53, 15, 0.3); --cloud-stroke: #fbbf24; --security-fill: rgba(136, 19, 55, 0.4); --security-stroke: #fb7185; --messagebus-fill: rgba(251, 146, 60, 0.3); --messagebus-stroke: #fb923c; --external-fill: rgba(30, 41, 59, 0.5); --external-stroke: #94a3b8; --toolbar-bg: rgba(15, 23, 42, 0.8); --toolbar-border: #334155; --toolbar-text: #e2e8f0; --toolbar-hover: rgba(15, 23, 42, 0.95); --toolbar-menu-bg: #0f172a; --reader-accent: ; --flow-cycle: ; --flow-halo-peak: ; --flow-glow-peak: ; --flow-tail-peak: ; --flow-head-peak: ; --flow-wake-peak: ; --flow-ripple-peak: ; --flow-peak: ; --er-hue: ; --er-wash: ; }
 rect.c-bg-rect { fill: var(--bg); }
-</style><rect x="0" y="0" width="1283" height="714" class="c-bg-rect"/><metadata id="archify-software-notices">NOTICE
+</style><rect x="0" y="0" width="1283" height="950" class="c-bg-rect"/><metadata id="archify-software-notices">NOTICE
 Archify
 Copyright (c) 2026 tt-a1i (Archify)
 Copyright (c) 2025 Cocoon AI
@@ -902,7 +919,7 @@ License. It is embedded in the analysis page and runs only when Atlas 3D is
 opened. The complete license is preserved in
 `modules/code-analysis/overlay/vendor/THREE-LICENSE.txt` in the packaged Skill.</metadata>
         <title id="archify-diagram-title">Radar data model</title>
-        <desc id="archify-diagram-description">captured_item indexes: state; (outlier_ratio, id); (COALESCE(published_at, captured_at), id); (priority_score, id). job_run index: (job, source_id, started_at). Source is configuration, not a table</desc>
+        <desc id="archify-diagram-description">captured_item indexes: state; (outlier_ratio, id); (COALESCE(published_at, captured_at), id); (priority_score, id). job_run index: (job, source_id, started_at). item_judgment index: (item_id, judged_at, id). Source is configuration, not a table</desc>
         <!-- Definitions -->
         <defs>
           <marker id="arrowhead" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
@@ -931,6 +948,11 @@ opened. The complete license is preserved in
           </marker>
           <marker id="er-many-end" markerWidth="24" markerHeight="18" refX="22" refY="8" orient="auto" markerUnits="userSpaceOnUse" class="a-default" style="stroke: var(--text-muted)" stroke-width="1.75">
             <path d="M 8 8 L 22 1 M 8 8 L 22 8 M 8 8 L 22 15"/>
+          </marker>
+          <marker id="er-many-optional-end" markerWidth="24" markerHeight="18" refX="22" refY="8" orient="auto" markerUnits="userSpaceOnUse" class="a-default" style="stroke: var(--text-muted)" stroke-width="1.75">
+            <path d="M 8 8 L 22 1 M 8 8 L 22 8 M 8 8 L 22 15"/>
+            <circle cx="3.5" cy="8" r="2.6" class="c-mask"/>
+            <circle cx="3.5" cy="8" r="2.6"/>
           </marker>
         </defs>
         <style>
@@ -1004,6 +1026,12 @@ opened. The complete license is preserved in
           <rect x="969" y="15" width="70" height="15" rx="7.5" class="er-band-pill"/>
           <text data-domain-label="" x="976" y="25.6" class="t-muted er-band-label" font-size="9" font-weight="700">scheduler</text>
         </g>
+        <g data-domain-band="judgment" class="er-hue-cloud">
+          <rect x="509.5" y="678" width="303" height="222" rx="12" class="c-lane er-band" stroke-width="1"/>
+          <rect x="517.5" y="671" width="64" height="15" rx="7.5" class="c-mask"/>
+          <rect x="517.5" y="671" width="64" height="15" rx="7.5" class="er-band-pill"/>
+          <text data-domain-label="" x="524.5" y="681.6" class="t-muted er-band-label" font-size="9" font-weight="700">judgment</text>
+        </g>
 
         <!-- Bundled relationship trunks (under the branches: a bus runs close
              to the shared side, so a cardinality glyph that reaches further out
@@ -1014,6 +1042,7 @@ opened. The complete license is preserved in
         <!-- Relationship paths (before entities for correct z-order) -->
         <path data-edge-from="source" data-edge-to="captured_item" data-edge-label="source_id (logical)" data-edge-key="0" data-edge-id="source_items" data-er-ends="one many" data-composition-points="272,160;288,160;288,348;445,348" d="M 272 160 L 288 160 M 288 348 L 445 348" class="a-dashed" data-animate="edge" style="--step: 0;" stroke-width="1.5" marker-start="url(#er-one-start)" marker-end="url(#er-many-end)"/>
         <path data-edge-from="source" data-edge-to="job_run" data-edge-label="source_id (logical)" data-edge-key="1" data-edge-id="source_runs" data-er-ends="one many optional" data-composition-points="272,136;432,136;432,27;949,27;949,138;973,138" d="M 272 136 L 424 136 Q 432 136 432 128 L 432 35 Q 432 27 440 27 L 941 27 Q 949 27 949 35 L 949 130 Q 949 138 957 138 L 973 138" class="a-dashed" data-animate="edge" style="--step: 1;" stroke-width="1.5" marker-start="url(#er-one-optional-start)" marker-end="url(#er-many-end)"/>
+        <path data-edge-from="captured_item" data-edge-to="item_judgment" data-edge-label="item_id (logical, no foreign key)" data-edge-key="2" data-edge-id="item_judgments" data-er-ends="one many optional" data-composition-points="661,656;661,696" d="M 661 656 L 661 696" class="a-dashed" data-animate="edge" style="--step: 2;" stroke-width="1.5" marker-start="url(#er-one-optional-start)" marker-end="url(#er-many-optional-end)"/>
 
         <!-- Entities -->
         <g id="node-source" data-node-id="source" data-node-label="Source" tabindex="0" role="button" aria-label="Focus Source, configuration file, not a table, Entity" aria-pressed="false" data-node-kind="database" data-node-sublabel="configuration file, not a table" data-node-tag="configuration" data-node-context="Entity" class="er-hue-database">
@@ -1380,6 +1409,76 @@ opened. The complete license is preserved in
           </g>
         </g>
 
+        <g id="node-item_judgment" data-node-id="item_judgment" data-node-label="item_judgment" tabindex="0" role="button" aria-label="Focus item_judgment, append only; index: item_id, judged_at, id, Entity" aria-pressed="false" data-node-kind="database" data-node-sublabel="append only; index: item_id, judged_at, id" data-node-tag="judgment" data-node-context="Entity" class="er-hue-cloud">
+          <title>item_judgment · append only; index: item_id, judged_at, id · Entity · judgment</title>
+          <rect x="521.5" y="696" width="279" height="196" rx="8" class="c-mask"/>
+          <rect x="521.5" y="696" width="279" height="196" rx="8" class="c-database er-table" data-animate="node" style="--step: 3; --flow-node-name: archify-relay-node-3;" stroke-width="1.2"/>
+          <path class="er-table-header" d="M 529.5 696 H 792.5 A 8 8 0 0 1 800.5 704 V 726 H 521.5 V 704 A 8 8 0 0 1 529.5 696 Z"/>
+          <path class="er-table-cap" d="M 533.5 697.4 H 788.5" stroke-width="2.6" stroke-linecap="round" fill="none"/>
+          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(529.5 703) scale(0.875)">
+            <ellipse cx="8" cy="4" rx="5" ry="2"/>
+            <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
+          </g>
+          <text data-node-label="" x="661" y="715" class="t-primary er-title" font-size="13" font-weight="700" text-anchor="middle">item_judgment</text>
+          <line x1="521.5" y1="726" x2="800.5" y2="726" class="c-grid er-header-rule" stroke-width="1"/>
+          <g data-er-row="0">
+            <line x1="521.5" y1="726" x2="800.5" y2="726" class="c-grid er-row-rule" stroke-width="0.5"/>
+
+            <rect x="531.5" y="731" width="22" height="13" rx="3" class="er-key-badge" data-er-badge="pk"/><text x="542.5" y="741" class="t-database" font-size="9" font-weight="600">PK</text>
+            <text x="563.5" y="741" class="t-primary er-name-pk" font-size="11">id</text>
+            <text x="788.5" y="741" class="er-type" font-size="10.5" text-anchor="end">VARCHAR NOT NULL</text>
+          </g>
+          <g data-er-row="1">
+            <line x1="521.5" y1="746" x2="800.5" y2="746" class="c-grid er-row-rule" stroke-width="0.5"/>
+            <rect x="525.5" y="747" width="271" height="18" rx="4" class="er-zebra"/>
+
+            <text x="563.5" y="761" class="t-primary" font-size="11">item_id</text>
+            <text x="788.5" y="761" class="er-type" font-size="10.5" text-anchor="end">VARCHAR NOT NULL</text>
+          </g>
+          <g data-er-row="2">
+            <line x1="521.5" y1="766" x2="800.5" y2="766" class="c-grid er-row-rule" stroke-width="0.5"/>
+
+
+            <text x="563.5" y="781" class="t-primary" font-size="11">relevance</text>
+            <text x="788.5" y="781" class="er-type" font-size="10.5" text-anchor="end">FLOAT NOT NULL CHECK 0..1</text>
+          </g>
+          <g data-er-row="3">
+            <line x1="521.5" y1="786" x2="800.5" y2="786" class="c-grid er-row-rule" stroke-width="0.5"/>
+            <rect x="525.5" y="787" width="271" height="18" rx="4" class="er-zebra"/>
+
+            <text x="563.5" y="801" class="t-primary" font-size="11">pillar</text>
+            <text x="788.5" y="801" class="er-type" font-size="10.5" text-anchor="end">VARCHAR NOT NULL</text>
+          </g>
+          <g data-er-row="4">
+            <line x1="521.5" y1="806" x2="800.5" y2="806" class="c-grid er-row-rule" stroke-width="0.5"/>
+
+
+            <text x="563.5" y="821" class="t-primary" font-size="11">reason</text>
+            <text x="788.5" y="821" class="er-type" font-size="10.5" text-anchor="end">VARCHAR NOT NULL</text>
+          </g>
+          <g data-er-row="5">
+            <line x1="521.5" y1="826" x2="800.5" y2="826" class="c-grid er-row-rule" stroke-width="0.5"/>
+            <rect x="525.5" y="827" width="271" height="18" rx="4" class="er-zebra"/>
+
+            <text x="563.5" y="841" class="t-primary" font-size="11">model</text>
+            <text x="788.5" y="841" class="er-type" font-size="10.5" text-anchor="end">VARCHAR NOT NULL</text>
+          </g>
+          <g data-er-row="6">
+            <line x1="521.5" y1="846" x2="800.5" y2="846" class="c-grid er-row-rule" stroke-width="0.5"/>
+
+
+            <text x="563.5" y="861" class="t-primary" font-size="11">prompt_version</text>
+            <text x="788.5" y="861" class="er-type" font-size="10.5" text-anchor="end">VARCHAR NOT NULL</text>
+          </g>
+          <g data-er-row="7">
+            <line x1="521.5" y1="866" x2="800.5" y2="866" class="c-grid er-row-rule" stroke-width="0.5"/>
+            <rect x="525.5" y="867" width="271" height="18" rx="4" class="er-zebra"/>
+
+            <text x="563.5" y="881" class="t-primary" font-size="11">judged_at</text>
+            <text x="788.5" y="881" class="er-type" font-size="10.5" text-anchor="end">DATETIME NOT NULL</text>
+          </g>
+        </g>
+
         <!-- Relationship labels -->
         <g data-edge-from="source" data-edge-to="captured_item" data-edge-label="source_id (logical)" data-edge-key="0" data-edge-id="source_items" data-er-ends="one many">
           <rect x="308.49" y="320" width="116.02" height="14" rx="3" class="c-mask"/>
@@ -1389,33 +1488,37 @@ opened. The complete license is preserved in
           <rect x="293.99" y="108" width="116.02" height="14" rx="3" class="c-mask"/>
           <text x="352" y="118" class="t-messagebus" font-size="9" text-anchor="middle">source_id (logical)</text>
         </g>
+        <g data-edge-from="captured_item" data-edge-to="item_judgment" data-edge-label="item_id (logical, no foreign key)" data-edge-key="2" data-edge-id="item_judgments" data-er-ends="one many optional">
+          <rect x="675" y="669" width="194.14" height="14" rx="3" class="c-mask"/>
+          <text x="772.0699999999999" y="679" class="t-messagebus" font-size="9" text-anchor="middle">item_id (logical, no foreign key)</text>
+        </g>
 
         <!-- Legend -->
         <g data-legend="">
-          <text x="24" y="678" class="t-primary" font-size="12" font-weight="650">Legend</text>
-          <g data-legend-semantic-kind="pk" data-legend-x="24" data-legend-baseline="698" data-legend-width="126">
-            <rect class="er-legend-hit" tabindex="0" role="img" aria-label="Primary key" x="18" y="683" width="138" height="22" rx="11"/><rect x="24" y="688" width="22" height="13" rx="3" class="er-key-badge" data-er-badge="pk"/><text x="35" y="698" class="t-database" text-anchor="middle" font-size="9" font-weight="600">PK</text>
-            <text x="54" y="698" class="t-primary" font-size="12" font-weight="600">Primary key</text>
+          <text x="24" y="914" class="t-primary" font-size="12" font-weight="650">Legend</text>
+          <g data-legend-semantic-kind="pk" data-legend-x="24" data-legend-baseline="934" data-legend-width="126">
+            <rect class="er-legend-hit" tabindex="0" role="img" aria-label="Primary key" x="18" y="919" width="138" height="22" rx="11"/><rect x="24" y="924" width="22" height="13" rx="3" class="er-key-badge" data-er-badge="pk"/><text x="35" y="934" class="t-database" text-anchor="middle" font-size="9" font-weight="600">PK</text>
+            <text x="54" y="934" class="t-primary" font-size="12" font-weight="600">Primary key</text>
           </g>
-          <g data-legend-semantic-kind="fk" data-legend-x="172" data-legend-baseline="698" data-legend-width="126">
-            <rect class="er-legend-hit" tabindex="0" role="img" aria-label="Foreign key" x="166" y="683" width="138" height="22" rx="11"/><rect x="172" y="688" width="22" height="13" rx="3" class="er-key-badge" data-er-badge="fk"/><text x="183" y="698" class="t-messagebus" text-anchor="middle" font-size="9" font-weight="600">FK</text>
-            <text x="202" y="698" class="t-primary" font-size="12" font-weight="600">Foreign key</text>
+          <g data-legend-semantic-kind="fk" data-legend-x="172" data-legend-baseline="934" data-legend-width="126">
+            <rect class="er-legend-hit" tabindex="0" role="img" aria-label="Foreign key" x="166" y="919" width="138" height="22" rx="11"/><rect x="172" y="924" width="22" height="13" rx="3" class="er-key-badge" data-er-badge="fk"/><text x="183" y="934" class="t-messagebus" text-anchor="middle" font-size="9" font-weight="600">FK</text>
+            <text x="202" y="934" class="t-primary" font-size="12" font-weight="600">Foreign key</text>
           </g>
-          <g data-legend-semantic-kind="uk" data-legend-x="320" data-legend-baseline="698" data-legend-width="118">
-            <rect class="er-legend-hit" tabindex="0" role="img" aria-label="Unique key" x="314" y="683" width="130" height="22" rx="11"/><rect x="320" y="688" width="22" height="13" rx="3" class="er-key-badge" data-er-badge="uk"/><text x="331" y="698" class="t-muted" text-anchor="middle" font-size="9" font-weight="600">UK</text>
-            <text x="350" y="698" class="t-primary" font-size="12" font-weight="600">Unique key</text>
+          <g data-legend-semantic-kind="uk" data-legend-x="320" data-legend-baseline="934" data-legend-width="118">
+            <rect class="er-legend-hit" tabindex="0" role="img" aria-label="Unique key" x="314" y="919" width="130" height="22" rx="11"/><rect x="320" y="924" width="22" height="13" rx="3" class="er-key-badge" data-er-badge="uk"/><text x="331" y="934" class="t-muted" text-anchor="middle" font-size="9" font-weight="600">UK</text>
+            <text x="350" y="934" class="t-primary" font-size="12" font-weight="600">Unique key</text>
           </g>
-          <g data-legend-semantic-kind="one" data-legend-x="460" data-legend-baseline="698" data-legend-width="75">
-            <line x1="456" y1="686" x2="456" y2="702" class="er-legend-divider" stroke-width="1"/><rect class="er-legend-hit" tabindex="0" role="img" aria-label="One" x="464" y="683" width="77" height="22" rx="11"/><line x1="470" y1="694" x2="498" y2="694" class="er-legend-route" stroke-width="1.5"/><line x1="498" y1="687" x2="498" y2="701" class="er-legend-edge" stroke-width="2"/><g class="er-legend-glyph" transform="translate(476 686)" style="stroke: var(--text-muted)" stroke-width="1.75" fill="none"><path d="M 17 1 L 17 15"/></g>
-            <text x="508" y="698" class="t-primary" font-size="12" font-weight="600">One</text>
+          <g data-legend-semantic-kind="one" data-legend-x="460" data-legend-baseline="934" data-legend-width="75">
+            <line x1="456" y1="922" x2="456" y2="938" class="er-legend-divider" stroke-width="1"/><rect class="er-legend-hit" tabindex="0" role="img" aria-label="One" x="464" y="919" width="77" height="22" rx="11"/><line x1="470" y1="930" x2="498" y2="930" class="er-legend-route" stroke-width="1.5"/><line x1="498" y1="923" x2="498" y2="937" class="er-legend-edge" stroke-width="2"/><g class="er-legend-glyph" transform="translate(476 922)" style="stroke: var(--text-muted)" stroke-width="1.75" fill="none"><path d="M 17 1 L 17 15"/></g>
+            <text x="508" y="934" class="t-primary" font-size="12" font-weight="600">One</text>
           </g>
-          <g data-legend-semantic-kind="many" data-legend-x="557" data-legend-baseline="698" data-legend-width="73">
-            <rect class="er-legend-hit" tabindex="0" role="img" aria-label="Many" x="551" y="683" width="85" height="22" rx="11"/><line x1="557" y1="694" x2="585" y2="694" class="er-legend-route" stroke-width="1.5"/><line x1="585" y1="687" x2="585" y2="701" class="er-legend-edge" stroke-width="2"/><g class="er-legend-glyph" transform="translate(563 686)" style="stroke: var(--text-muted)" stroke-width="1.75" fill="none"><path d="M 8 8 L 22 1 M 8 8 L 22 8 M 8 8 L 22 15"/></g>
-            <text x="595" y="698" class="t-primary" font-size="12" font-weight="600">Many</text>
+          <g data-legend-semantic-kind="many" data-legend-x="557" data-legend-baseline="934" data-legend-width="73">
+            <rect class="er-legend-hit" tabindex="0" role="img" aria-label="Many" x="551" y="919" width="85" height="22" rx="11"/><line x1="557" y1="930" x2="585" y2="930" class="er-legend-route" stroke-width="1.5"/><line x1="585" y1="923" x2="585" y2="937" class="er-legend-edge" stroke-width="2"/><g class="er-legend-glyph" transform="translate(563 922)" style="stroke: var(--text-muted)" stroke-width="1.75" fill="none"><path d="M 8 8 L 22 1 M 8 8 L 22 8 M 8 8 L 22 15"/></g>
+            <text x="595" y="934" class="t-primary" font-size="12" font-weight="600">Many</text>
           </g>
-          <g data-legend-semantic-kind="optional" data-legend-x="652" data-legend-baseline="698" data-legend-width="108">
-            <rect class="er-legend-hit" tabindex="0" role="img" aria-label="Optional" x="646" y="683" width="120" height="22" rx="11"/><line x1="652" y1="694" x2="680" y2="694" class="er-legend-route" stroke-width="1.5"/><line x1="680" y1="687" x2="680" y2="701" class="er-legend-edge" stroke-width="2"/><g class="er-legend-glyph" transform="translate(658 686)" style="stroke: var(--text-muted)" stroke-width="1.75" fill="none"><circle cx="3.5" cy="8" r="2.6" class="c-mask"/><circle cx="3.5" cy="8" r="2.6"/></g>
-            <text x="690" y="698" class="t-primary" font-size="12" font-weight="600">Optional</text>
+          <g data-legend-semantic-kind="optional" data-legend-x="652" data-legend-baseline="934" data-legend-width="108">
+            <rect class="er-legend-hit" tabindex="0" role="img" aria-label="Optional" x="646" y="919" width="120" height="22" rx="11"/><line x1="652" y1="930" x2="680" y2="930" class="er-legend-route" stroke-width="1.5"/><line x1="680" y1="923" x2="680" y2="937" class="er-legend-edge" stroke-width="2"/><g class="er-legend-glyph" transform="translate(658 922)" style="stroke: var(--text-muted)" stroke-width="1.75" fill="none"><circle cx="3.5" cy="8" r="2.6" class="c-mask"/><circle cx="3.5" cy="8" r="2.6"/></g>
+            <text x="690" y="934" class="t-primary" font-size="12" font-weight="600">Optional</text>
           </g>
         </g>
       </svg>
