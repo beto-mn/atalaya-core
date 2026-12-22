@@ -24,6 +24,7 @@ uv run uvicorn atalaya_core.main:create_app --factory
 |---|---|
 | `GET /api/health` | `200 {"status": "ok", "version": "<package version>", "database": "ok" \| "unavailable"}`. Always `200`; `database` reports whether the database answers a query. |
 | `GET /api/radar/items` | A page of radar items. See [Radar API](#radar-api). |
+| `GET /api/radar/items/{id}` | One radar item, in any state. See [Radar API](#radar-api). |
 | `PATCH /api/radar/items/{id}` | Change the state or the note of an item. See [Radar API](#radar-api). |
 | `POST /api/radar/items` | Capture a link by hand. See [Radar API](#radar-api). |
 | `GET /api/radar/sources` | The sources of the radar and how their last capture went. See [Radar API](#radar-api). |
@@ -267,6 +268,10 @@ Answers `{"items": [...], "next_cursor": "<opaque>" | null, "total": <number>}`.
 - **Order.** `recent`: date of the item, newest first. `hits`: `outlier_ratio`, highest first, with the items that have none at the end. `priority`: `priority_score`, highest first, with the items that have none (`pending_judgment`) at the end. Ties are broken by date and then by `id`, so the order is stable.
 - **Pages.** A page has 50 items; there is no `limit`. `next_cursor` is `null` on the last page. The cursor is opaque and only valid with the `sort` it came from. A corrupt cursor, or one used with another `sort`, is a `422`. The cursor marks a position, not a page number, so items added between two pages do not repeat or skip items.
 - **`total`.** How many items meet the filters, without counting the cursor: the same number on every page.
+
+### `GET /api/radar/items/{id}`
+
+Answers the item with the same schema as each item of `GET /api/radar/items`, in any state (`unreviewed`, `idea` or `discarded`). An `id` that does not have the form of an item id (32 lowercase hexadecimal characters) is a `422` with `error_code` `validation_error`. A well-formed `id` that does not exist is a `404` with `error_code` `not_found`.
 
 ### `PATCH /api/radar/items/{id}`
 
