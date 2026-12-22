@@ -291,7 +291,7 @@ The schemas of every request and response are in the OpenAPI (`/api/openapi.json
 
 Answers `{"items": [...], "next_cursor": "<opaque>" | null, "total": <number>}`. Each item has `id`, `source_id`, `platform`, `market`, `account`, `url`, `title`, `excerpt`, `format`, `approx_traffic`, `duration_s`, `language`, `published_at`, `captured_at`, `metrics` (`views`, `likes`, `comments`, `read_at`), `outlier_ratio`, `priority_score`, `priority_status`, `priority_reason`, `relevance`, `pillar`, `origin`, `note` and `state`.
 
-`priority_score` and `priority_status` come from the [priority score](#priority-score): the score is a number, or `null` while the status is `pending_judgment`, and the status is `ok`, `no_performance_data` or `pending_judgment`. `priority_reason`, `relevance` and `pillar` come from the relevance judgment, which the API does not read yet: they are always `null`.
+`priority_score` and `priority_status` come from the [priority score](#priority-score): the score is a number, or `null` while the status is `pending_judgment`, and the status is `ok`, `no_performance_data` or `pending_judgment`. `priority_reason`, `relevance` and `pillar` come from the current [AI judgment](#ai-judgment) of the item: its `reason`, `relevance` and `pillar`. The current judgment is the one with the latest `judged_at` and, on a tie, the greater `id`. An item with no judgment has all three as `null`. Every answer that returns an item has them: the list, one item, `PATCH`, `POST` and the `top_hits` of the summary.
 
 | Query parameter | Value |
 |---|---|
