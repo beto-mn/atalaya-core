@@ -118,3 +118,58 @@ def test_an_unknown_timezone_stops_the_app_at_startup(
 
     with pytest.raises(ValidationError):
         Settings()
+
+
+def test_the_judgment_settings_have_safe_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in (
+        "ATALAYA_JUDGMENT_CONFIG_PATH",
+        "ATALAYA_ANTHROPIC_API_KEY",
+        "ATALAYA_JUDGMENT_MODEL",
+        "ATALAYA_JUDGMENT_DAILY_CAP",
+    ):
+        monkeypatch.delenv(name, raising=False)
+
+    settings = Settings()
+
+    assert settings.judgment_config_path is None
+    assert settings.anthropic_api_key is None
+    assert settings.judgment_model == "claude-sonnet-5-5"
+    assert settings.judgment_daily_cap == 100
+
+
+def test_the_judgment_settings_come_from_the_environment(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("ATALAYA_JUDGMENT_CONFIG_PATH", str(tmp_path / "judgment.json"))
+    monkeypatch.setenv("ATALAYA_ANTHROPIC_API_KEY", "synthetic-key-value")
+    monkeypatch.setenv("ATALAYA_JUDGMENT_MODEL", "another-model")
+    monkeypatch.setenv("ATALAYA_JUDGMENT_DAILY_CAP", "25")
+
+    settings = Settings()
+
+    assert settings.judgment_config_path == tmp_path / "judgment.json"
+    assert settings.judgment_model == "another-model"
+    assert settings.judgment_daily_cap == 25
+    assert settings.anthropic_api_key is not None
+    assert settings.anthropic_api_key.get_secret_value() == "synthetic-key-value"
+
+
+def test_the_api_key_never_shows_in_the_representation_of_the_settings(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("ATALAYA_ANTHROPIC_API_KEY", "synthetic-key-value")
+
+    settings = Settings()
+
+    assert "synthetic-key-value" not in repr(settings)
+    assert "synthetic-key-value" not in settings.model_dump_json()
+
+
+@pytest.mark.parametrize("cap", ["0", "-1", "many"])
+def test_an_invalid_daily_cap_stops_the_app_at_startup(
+    monkeypatch: pytest.MonkeyPatch, cap: str
+) -> None:
+    monkeypatch.setenv("ATALAYA_JUDGMENT_DAILY_CAP", cap)
+
+    with pytest.raises(ValidationError):
+        Settings()

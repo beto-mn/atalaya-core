@@ -55,7 +55,7 @@ Every write, proposed or applied. **Durable table.**
 
 ## Radar entities
 
-Shared by the content radar and, later, the Tech Radar. Capture is done by code: it stores external data as is, without AI (BR-RAD-001). Rules: `BR-RAD` in [`business-rules.md`](business-rules.md#br-rad--radar). The `CapturedItem` and `Source` fields match the radar API contract one to one (`GET /api/radar/items`, `GET /api/radar/sources`), except `priority_reason`, `relevance` and `pillar`: the API exposes them, but they are not columns of `CapturedItem`.
+Shared by the content radar and, later, the Tech Radar. Capture is done by code: it stores external data as is, without AI (BR-RAD-001). Rules: `BR-RAD` in [`business-rules.md`](business-rules.md#br-rad--radar). The `CapturedItem` and `Source` fields match the radar API contract one to one (`GET /api/radar/items`, `GET /api/radar/sources`), except `priority_reason`, `relevance` and `pillar`: the API is meant to expose them, but they are not columns of `CapturedItem`: they come from `ItemJudgment`.
 
 ### Closed lists
 
@@ -122,9 +122,9 @@ One post, video, article or trend stored by the radar. **Durable table**: its da
 | `outlier_ratio` | number or null | "What hit" ([`calculations.md`](calculations.md#outlier_ratio--what-hit)); null when there is no data |
 | `priority_score` | number or null | Priority score ([`calculations.md`](calculations.md#priority_score--what-to-focus-on)), as the dashboard shows it. Null while the item is `pending_judgment`. Exposed by the API |
 | `priority_status` | `ok` \| `no_performance_data` \| `pending_judgment` | `no_performance_data`: the item has no metrics, so its score uses the lowest performance. `pending_judgment`: no relevance judgment yet, so no score. Starts as `pending_judgment`. Exposed by the API |
-| `priority_reason` | text or null | The reason of the AI judgment, in one line. Exposed by the API, but always null until the judgment exists; it is not a column of this table |
-| `relevance` | number or null | Relevance of the item from 0 to 1, from the AI judgment. Exposed by the API, but always null until the judgment exists; it is not a column of this table |
-| `pillar` | text or null | The content pillar the judgment gives the item. Free text, not a closed list. Exposed by the API, but always null until the judgment exists; it is not a column of this table |
+| `priority_reason` | text or null | The reason of the AI judgment, in one line. From `ItemJudgment`; it is not a column of this table. The API does not read it yet: it is always null |
+| `relevance` | number or null | Relevance of the item from 0 to 1, from the AI judgment. From `ItemJudgment`; it is not a column of this table. The API does not read it yet: it is always null |
+| `pillar` | text or null | The content pillar the judgment gives the item: one `id` of the closed list in the judgment configuration. From `ItemJudgment`; it is not a column of this table. The API does not read it yet: it is always null |
 | `performance_score`, `priority_computed_at` | number or null, datetime or null | Intermediate result and date of the last computation of the score. Not exposed by the API |
 | `origin` | `auto` \| `manual` | |
 | `note` | text or null | The owner's note, on any item: a manual capture can carry one from the start, and the owner can add, edit or erase it on any item with `PATCH` (up to 2000 characters). Never erased by retention |
@@ -140,7 +140,22 @@ Never stored: user comments, follower data, or the videos and images themselves.
 
 Fields owned by the source (`title`, `excerpt`, `format`, `approx_traffic`, `duration_s`, `language`, `published_at`, `metrics`, `outlier_ratio`) are the ones retention refreshes or erases. Fields owned by the radar or the owner (`id`, `source_id`, `platform`, `market`, `account`, `url`, `url_normalized`, `captured_at`, `origin`, `note`, `state`, `state_changed_at`) are kept (BR-RAD-003).
 
-**AI judgment (phase 3).** AI judgment is stored apart, keyed by item id, and never modifies `CapturedItem`. It is not defined here.
+**AI judgment.** AI judgment is stored apart, in `ItemJudgment`, keyed by item id, and never modifies `CapturedItem` (BR-RAD-009).
+
+### `ItemJudgment`
+
+One AI judgment of an item (BR-RAD-009). **Durable table.** Rows are only added, never changed.
+
+| Attribute | Type | Notes |
+|---|---|---|
+| `id` | text | Judgment id |
+| `item_id` | text | The id of a `CapturedItem`. No foreign key: a judgment outlives its item, which retention may erase. Indexed with `judged_at` and `id` |
+| `relevance` | number | From 0 to 1; the table rejects any other value |
+| `pillar` | text | An `id` of the closed list in the judgment configuration. The list lives outside the repo and its size is not fixed |
+| `reason` | text | One line, up to 300 characters |
+| `model` | text | The model that wrote the answer: the fallback model when the API served the response with one, the requested model otherwise |
+| `prompt_version` | text | The `prompt_version` of the configuration in force. When it changes, the unreviewed items are judged again and the earlier judgments stay |
+| `judged_at` | datetime | UTC. The judgment with the latest `judged_at` (then the greatest `id`) is the current one |
 
 ### `JobRun`
 
@@ -149,8 +164,8 @@ One execution of a scheduled job. **Durable table.**
 | Attribute | Type | Notes |
 |---|---|---|
 | `id` | text | Run id |
-| `job` | `capture` \| `retention` | Which job ran |
-| `source_id` | → `Source` or null | The source captured; null for `retention`, which covers every source |
+| `job` | `capture` \| `retention` \| `priority` \| `judgment` | Which job ran |
+| `source_id` | → `Source` or null | The source captured; null for the jobs that cover every source (`retention`, `priority`, `judgment`) |
 | `started_at` | datetime | |
 | `finished_at` | datetime or null | Null while it runs |
 | `status` | `running` \| `ok` \| `error` | `running` until `finished_at` is set |

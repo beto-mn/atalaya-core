@@ -48,3 +48,24 @@ class CapturedItem(SQLModel, table=True):
     priority_score: float | None = None
     priority_status: str = PriorityStatus.PENDING_JUDGMENT
     priority_computed_at: datetime | None = None
+
+
+class ItemJudgment(SQLModel, table=True):
+    """One AI judgment of an item. Rows are only added, never changed: a new prompt version
+    adds a row and the latest one is the current judgment. `item_id` has no foreign key, so a
+    judgment outlives its item. The CHECK on `relevance` and the index live in the migration.
+
+    Datetimes are UTC: SQLModel stores them without a timezone, reads them back as UTC and
+    refuses a naive value.
+    """
+
+    __tablename__ = "item_judgment"
+
+    id: str = Field(default_factory=lambda: uuid.uuid4().hex, primary_key=True)
+    item_id: str
+    relevance: float
+    pillar: str
+    reason: str
+    model: str
+    prompt_version: str
+    judged_at: datetime

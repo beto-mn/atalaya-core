@@ -24,6 +24,7 @@ class JobKind(StrEnum):
     CAPTURE = "capture"
     RETENTION = "retention"
     PRIORITY = "priority"
+    JUDGMENT = "judgment"
 
 
 @dataclass(frozen=True)

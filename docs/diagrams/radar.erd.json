@@ -6,7 +6,7 @@
     "locale": "en",
     "output": ".archify/radar.html",
     "quality_profile": "showcase",
-    "subtitle": "captured_item indexes: state; (outlier_ratio, id); (COALESCE(published_at, captured_at), id); (priority_score, id). job_run index: (job, source_id, started_at). Source is configuration, not a table"
+    "subtitle": "captured_item indexes: state; (outlier_ratio, id); (COALESCE(published_at, captured_at), id); (priority_score, id). job_run index: (job, source_id, started_at). item_judgment index: (item_id, judged_at, id). Source is configuration, not a table"
   },
   "layout": {
     "mode": "grid",
@@ -238,6 +238,49 @@
           "type": "VARCHAR"
         }
       ]
+    },
+    {
+      "id": "item_judgment",
+      "label": "item_judgment",
+      "sublabel": "append only; index: item_id, judged_at, id",
+      "tag": "judgment",
+      "row": 1,
+      "col": 1,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "VARCHAR NOT NULL",
+          "key": "pk"
+        },
+        {
+          "name": "item_id",
+          "type": "VARCHAR NOT NULL"
+        },
+        {
+          "name": "relevance",
+          "type": "FLOAT NOT NULL CHECK 0..1"
+        },
+        {
+          "name": "pillar",
+          "type": "VARCHAR NOT NULL"
+        },
+        {
+          "name": "reason",
+          "type": "VARCHAR NOT NULL"
+        },
+        {
+          "name": "model",
+          "type": "VARCHAR NOT NULL"
+        },
+        {
+          "name": "prompt_version",
+          "type": "VARCHAR NOT NULL"
+        },
+        {
+          "name": "judged_at",
+          "type": "DATETIME NOT NULL"
+        }
+      ]
     }
   ],
   "relationships": [
@@ -259,6 +302,18 @@
       "fromCardinality": "one",
       "toCardinality": "many",
       "toOptional": false,
+      "fromOptional": true,
+      "identifying": false,
+      "variant": "dashed"
+    },
+    {
+      "id": "item_judgments",
+      "from": "captured_item",
+      "to": "item_judgment",
+      "label": "item_id (logical, no foreign key)",
+      "fromCardinality": "one",
+      "toCardinality": "many",
+      "toOptional": true,
       "fromOptional": true,
       "identifying": false,
       "variant": "dashed"
