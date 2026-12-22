@@ -73,6 +73,22 @@ def test_ipv4_mapped_ipv6_peer_is_checked_as_ipv4(make_client: ClientFactory) ->
     assert rejected.get("/api/health").status_code == 403
 
 
+@pytest.mark.parametrize(
+    "source", ["127.0.0.1", "192.168.1.20", "::ffff:127.0.0.1", "::ffff:192.168.1.20"]
+)
+def test_ipv4_mapped_network_in_allowed_networks_never_grants_access(
+    make_client: ClientFactory, source: str
+) -> None:
+    # An IPv4 peer is evaluated as IPv4 (including `::ffff:a.b.c.d`), so `::ffff:0:0/96`
+    # never matches it.
+    client = make_client(create_app(Settings(allowed_networks=["::ffff:0:0/96"])), source=source)
+
+    response = client.get("/api/health")
+
+    assert response.status_code == 403
+    assert response.json() == _error_body("network_not_allowed")
+
+
 def test_allowed_networks_are_configurable(make_client: ClientFactory) -> None:
     app = create_app(Settings(allowed_networks=["192.168.1.0/24"]))
     inside = make_client(app, source="192.168.1.20")

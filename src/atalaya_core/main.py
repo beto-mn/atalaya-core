@@ -1,4 +1,5 @@
 import logging
+import sys
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 
@@ -15,14 +16,33 @@ from atalaya_core.security import RequestChecksMiddleware
 
 logger = logging.getLogger(__name__)
 
+LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s %(message)s"
+LOG_HANDLER_NAME = "atalaya_stdout"
+
 type JobFactory = Callable[[Settings, Engine], list[Job]]
+
+
+def _configure_logging(level: str) -> None:
+    """Send the `atalaya_core` logs to stdout, once however many apps are created.
+
+    Without a handler the INFO records of the app are lost: uvicorn only configures its own
+    loggers. Messages carry ids and codes only (BR-SEC-006), so the format adds nothing else.
+    """
+    app_logger = logging.getLogger("atalaya_core")
+    app_logger.setLevel(level)
+    if any(handler.get_name() == LOG_HANDLER_NAME for handler in app_logger.handlers):
+        return
+    handler = logging.StreamHandler(sys.stdout)
+    handler.set_name(LOG_HANDLER_NAME)
+    handler.setFormatter(logging.Formatter(LOG_FORMAT))
+    app_logger.addHandler(handler)
 
 
 def create_app(
     settings: Settings | None = None, job_factory: JobFactory = registered_jobs
 ) -> FastAPI:
     settings = settings or Settings()
-    logging.getLogger("atalaya_core").setLevel(settings.log_level)
+    _configure_logging(settings.log_level)
     # BR-SEC-006: httpx logs the full URL of every request at INFO and httpcore logs the
     # host at DEBUG, and the list of radar sources is private.
     for noisy_logger in ("httpx", "httpcore"):

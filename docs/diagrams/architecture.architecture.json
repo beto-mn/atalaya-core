@@ -1,0 +1,59 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Local deployment on the Mac",
+    "locale": "en",
+    "output": ".archify/architecture.html",
+    "quality_profile": "showcase"
+  },
+  "layout": { "mode": "auto" },
+  "components": [
+    { "id": "launchagent", "type": "backend", "label": "LaunchAgent", "sublabel": "runs start.sh at login" },
+    { "id": "docker", "type": "external", "label": "Docker Desktop", "sublabel": "docker compose up -d" },
+    { "id": "browser", "type": "external", "label": "Browser", "sublabel": "the only client" },
+    { "id": "web", "type": "frontend", "label": "web", "sublabel": "nginx, static app", "tag": "127.0.0.1:9000" },
+    { "id": "api", "type": "backend", "label": "api", "sublabel": "FastAPI + scheduler :8000", "tag": "no published port" },
+    { "id": "sqlite", "type": "database", "label": "SQLite", "sublabel": "data volume at /data" },
+    { "id": "vaults", "type": "external", "label": "Vaults", "sublabel": "knowledge, finance, radar sources", "tag": "read only" }
+  ],
+  "boundaries": [
+    { "kind": "region", "label": "The Mac (single user)", "wraps": ["launchagent", "docker", "browser", "web", "api", "sqlite", "vaults"] },
+    { "kind": "security-group", "label": "Compose network 172.30.0.0/24", "wraps": ["web", "api"] }
+  ],
+  "connections": [
+    { "id": "login", "from": "launchagent", "to": "docker", "label": "opens, waits, starts" },
+    { "id": "runs-web", "from": "docker", "to": "web", "label": "runs", "variant": "dashed" },
+    { "id": "runs-api", "from": "docker", "to": "api", "label": "runs", "variant": "dashed" },
+    { "id": "request", "from": "browser", "to": "web", "label": "HTTP", "variant": "emphasis" },
+    { "id": "proxy", "from": "web", "to": "api", "label": "/api/* proxy", "variant": "security" },
+    { "id": "sql", "from": "api", "to": "sqlite", "label": "SQL" },
+    { "id": "mounts", "from": "api", "to": "vaults", "label": "mounted :ro", "variant": "dashed" }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Ports",
+      "items": [
+        "Only web publishes a port, and only on 127.0.0.1:9000",
+        "api is reachable only from web, inside the Compose network"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "Request checks",
+      "items": [
+        "web keeps Host and replaces X-Forwarded-For with one address",
+        "api still checks network, Host and Origin on every route"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Data",
+      "items": [
+        "SQLite lives in a named volume that survives down and rebuilds",
+        "Both vaults and the radar sources file are mounted read only"
+      ]
+    }
+  ]
+}
