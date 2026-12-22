@@ -36,6 +36,12 @@ services:
         read_only: true
         bind:
           create_host_path: false
+      - type: bind
+        source: ${JUDGMENT_CONFIG_FILE:?set JUDGMENT_CONFIG_FILE in the env file}
+        target: /config/judgment.json
+        read_only: true
+        bind:
+          create_host_path: false
     networks:
       - internal
 
