@@ -55,7 +55,7 @@ Every write, proposed or applied. **Durable table.**
 
 ## Radar entities
 
-Shared by the content radar and, later, the Tech Radar. Capture is done by code: it stores external data as is, without AI (BR-RAD-001). Rules: `BR-RAD` in [`business-rules.md`](business-rules.md#br-rad--radar). The `CapturedItem` and `Source` fields match the radar API contract one to one (`GET /api/radar/items`, `GET /api/radar/sources`), except `priority_reason`, `relevance` and `pillar`: the API is meant to expose them, but they are not columns of `CapturedItem`: they come from `ItemJudgment`.
+Shared by the content radar and, later, the Tech Radar. Capture is done by code: it stores external data as is, without AI (BR-RAD-001). Rules: `BR-RAD` in [`business-rules.md`](business-rules.md#br-rad--radar). The `CapturedItem` and `Source` fields match the radar API contract one to one (`GET /api/radar/items`, `GET /api/radar/sources`), except `priority_reason`, `relevance` and `pillar`: they are not columns of `CapturedItem`: the API reads them from the current `ItemJudgment` of the item.
 
 ### Closed lists
 
@@ -122,9 +122,9 @@ One post, video, article or trend stored by the radar. **Durable table**: its da
 | `outlier_ratio` | number or null | "What hit" ([`calculations.md`](calculations.md#outlier_ratio--what-hit)); null when there is no data |
 | `priority_score` | number or null | Priority score ([`calculations.md`](calculations.md#priority_score--what-to-focus-on)), as the dashboard shows it. Null while the item is `pending_judgment`. Exposed by the API |
 | `priority_status` | `ok` \| `no_performance_data` \| `pending_judgment` | `no_performance_data`: the item has no metrics, so its score uses the lowest performance. `pending_judgment`: no relevance judgment yet, so no score. Starts as `pending_judgment`. Exposed by the API |
-| `priority_reason` | text or null | The reason of the AI judgment, in one line. From `ItemJudgment`; it is not a column of this table. The API does not read it yet: it is always null |
-| `relevance` | number or null | Relevance of the item from 0 to 1, from the AI judgment. From `ItemJudgment`; it is not a column of this table. The API does not read it yet: it is always null |
-| `pillar` | text or null | The content pillar the judgment gives the item: one `id` of the closed list in the judgment configuration. From `ItemJudgment`; it is not a column of this table. The API does not read it yet: it is always null |
+| `priority_reason` | text or null | The reason of the AI judgment, in one line. From `ItemJudgment`; it is not a column of this table. The API gives the value of the current judgment (the latest `judged_at`, then the greatest `id`), or null when the item has none |
+| `relevance` | number or null | Relevance of the item from 0 to 1, from the AI judgment. From `ItemJudgment`; it is not a column of this table. The API gives the value of the current judgment (the latest `judged_at`, then the greatest `id`), or null when the item has none |
+| `pillar` | text or null | The content pillar the judgment gives the item: one `id` of the closed list in the judgment configuration. From `ItemJudgment`; it is not a column of this table. The API gives the value of the current judgment (the latest `judged_at`, then the greatest `id`), or null when the item has none |
 | `performance_score`, `priority_computed_at` | number or null, datetime or null | Intermediate result and date of the last computation of the score. Not exposed by the API |
 | `origin` | `auto` \| `manual` | |
 | `note` | text or null | The owner's note, on any item: a manual capture can carry one from the start, and the owner can add, edit or erase it on any item with `PATCH` (up to 2000 characters). Never erased by retention |
